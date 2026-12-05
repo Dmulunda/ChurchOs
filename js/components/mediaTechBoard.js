@@ -12,7 +12,7 @@ import { confirmDialog } from './confirmDialog.js';
 import { todayLocal } from '../utils/date.js';
 import { getGlobalRole } from '../departments.js';
 import { notifyDepartment } from '../utils/notifyDepartment.js';
-import { checkAndConfirmBatchAssignment } from '../utils/schedulingConflicts.js';
+import { checkAndConfirmBatchAssignment, sameDayDuplicateLines } from '../utils/schedulingConflicts.js';
 
 const ROLES = ['stream_operator', 'sound_operator', 'media_inventory', 'camera_operator', 'slides_operator', 'video_content_creator', 'photo_editor'];
 
@@ -276,6 +276,13 @@ export function renderMediaTechBoard(container, { supabase, departmentId, canAdm
         supabase,
         departmentId,
         assignments: toInsertDesired.map((d) => ({ userId: d.user_id, userLabel: d.user_label, date })),
+        // Two roles here the same day (e.g. camera + photo editor):
+        // reported for the people who were just added to a role.
+        duplicates: false,
+        extraLines: sameDayDuplicateLines(
+          desired.map((d) => ({ userId: d.user_id, userLabel: d.user_label, date, jobLabel: mediaTechRoleLabel(d.role) })),
+          new Set(toInsertDesired.map((d) => d.user_id)),
+        ),
       });
       if (!proceed) {
         formStatusEl.textContent = '';

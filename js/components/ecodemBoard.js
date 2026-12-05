@@ -241,8 +241,8 @@ export function renderEcodemBoard(container, { supabase, departmentId, canAdmini
         groupsToSave.push({ group, topic: topic || null, workers: pairs.map(([userId2]) => userId2), workerLabels: pairs.map(([, label]) => label) });
       }
 
-      const allWorkerAssignments = groupsToSave.flatMap(({ workers, workerLabels }) =>
-        workers.map((userId2, i) => ({ userId: userId2, userLabel: workerLabels[i], date })));
+      const allWorkerAssignments = groupsToSave.flatMap(({ group, workers, workerLabels }) =>
+        workers.map((userId2, i) => ({ userId: userId2, userLabel: workerLabels[i], date, jobLabel: ecodemAgeGroupLabel(group) })));
       if (allWorkerAssignments.length > 0) {
         const proceed = await checkAndConfirmBatchAssignment({ supabase, departmentId, assignments: allWorkerAssignments });
         if (!proceed) return;

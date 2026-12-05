@@ -158,10 +158,20 @@ export function renderShiftBoard(container, { supabase, departmentId, canAdminis
 
     if (memberIds.length > 0) {
       const membersById = new Map(allMembers.map((m) => [m.user_id, m.member.full_name]));
+      // Already in another shift of this department on that date.
+      const { data: sameDayShifts } = await supabase
+        .from('department_shift_assignments')
+        .select('user_id, shift:department_shifts!inner ( title, date, department_id )')
+        .in('user_id', memberIds)
+        .eq('shift.department_id', departmentId)
+        .eq('shift.date', date);
       const proceed = await checkAndConfirmBatchAssignment({
         supabase,
         departmentId,
         assignments: memberIds.map((id) => ({ userId: id, userLabel: membersById.get(id) || id, date })),
+        extraLines: (sameDayShifts || []).map((r) => t('schedulingConflict.otherShift', {
+          name: membersById.get(r.user_id) || r.user_id, title: r.shift?.title || '', date,
+        })),
       });
       if (!proceed) return;
     }

@@ -17,7 +17,7 @@ import { confirmDialog } from './confirmDialog.js';
 import { todayLocal } from '../utils/date.js';
 import { getGlobalRole } from '../departments.js';
 import { notifyDepartment } from '../utils/notifyDepartment.js';
-import { checkAndConfirmAssignment } from '../utils/schedulingConflicts.js';
+import { checkAndConfirmBatchAssignment, sameDayDuplicateLines } from '../utils/schedulingConflicts.js';
 import { createPreachingScheduleImportModal } from './preachingScheduleImport.js';
 
 export function renderPreachingSchedule(container, { supabase, departmentId, canAdminister, userId }) {
@@ -250,20 +250,35 @@ export function renderPreachingSchedule(container, { supabase, departmentId, can
     const newPreacherId = form.elements.preacher.value || null;
     const preacherChanged = !editingRow || (editingRow.preacher_id || null) !== newPreacherId;
 
-    if (moderatorChanged && newModeratorId) {
-      const moderatorLabel = moderatorSelect.selectedOptions[0]?.textContent || newModeratorId;
-      const proceed = await checkAndConfirmAssignment({
-        supabase, userId: newModeratorId, userLabel: moderatorLabel, date, departmentId,
-      });
-      if (!proceed) { formStatusEl.textContent = ''; return; }
-    }
-
-    if (preacherChanged && newPreacherId) {
-      const preacherLabel = preacherSelect.selectedOptions[0]?.textContent || newPreacherId;
-      const proceed = await checkAndConfirmAssignment({
-        supabase, userId: newPreacherId, userLabel: preacherLabel, date, departmentId,
-      });
-      if (!proceed) { formStatusEl.textContent = ''; return; }
+    const checkPreacherId = form.elements.preacher.value || null;
+    const checkPreacherChanged = !editingRow || (editingRow.preacher_id || null) !== checkPreacherId;
+    {
+      const labelOf = (id) => (
+        Array.from(moderatorSelect.options).find((o) => o.value === id)?.textContent
+        || Array.from(preacherSelect.options).find((o) => o.value === id)?.textContent
+        || id
+      );
+      const toCheck = [];
+      if (moderatorChanged && newModeratorId) toCheck.push({ userId: newModeratorId, userLabel: labelOf(newModeratorId), date, jobLabel: t('preaching.moderator') });
+      if (checkPreacherChanged && checkPreacherId) toCheck.push({ userId: checkPreacherId, userLabel: labelOf(checkPreacherId), date, jobLabel: t('preaching.preacher') });
+      if (toCheck.length > 0) {
+        // Everything this day in Preaching: this entry, plus the other
+        // entries on the same date (a day can have several).
+        const { data: sameDay } = await supabase.from('preaching_schedule')
+          .select('id, moderator_id, preacher_id').eq('date', date);
+        const dayJobs = [];
+        if (newModeratorId) dayJobs.push({ userId: newModeratorId, userLabel: labelOf(newModeratorId), date, jobLabel: t('preaching.moderator') });
+        if (checkPreacherId) dayJobs.push({ userId: checkPreacherId, userLabel: labelOf(checkPreacherId), date, jobLabel: t('preaching.preacher') });
+        (sameDay || []).filter((r) => !editingRow || r.id !== editingRow.id).forEach((r) => {
+          if (r.moderator_id) dayJobs.push({ userId: r.moderator_id, userLabel: labelOf(r.moderator_id), date, jobLabel: t('preaching.moderator') });
+          if (r.preacher_id) dayJobs.push({ userId: r.preacher_id, userLabel: labelOf(r.preacher_id), date, jobLabel: t('preaching.preacher') });
+        });
+        const proceed = await checkAndConfirmBatchAssignment({
+          supabase, departmentId, assignments: toCheck, duplicates: false,
+          extraLines: sameDayDuplicateLines(dayJobs, new Set(toCheck.map((x) => x.userId))),
+        });
+        if (!proceed) { formStatusEl.textContent = ''; return; }
+      }
     }
 
     const payload = {

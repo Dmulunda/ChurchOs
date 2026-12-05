@@ -328,7 +328,7 @@ export function renderChoirBoard(container, { supabase, departmentId, canAdminis
       if (newlyDesired.length > 0) {
         const proceed = await checkAndConfirmBatchAssignment({
           supabase, departmentId,
-          assignments: newlyDesired.map((d) => ({ userId: d.singer_id, userLabel: d.singer_label, date })),
+          assignments: newlyDesired.map((d) => ({ userId: d.singer_id, userLabel: d.singer_label, date, jobLabel: d.voice_part })),
         });
         if (!proceed) { formStatusEl.textContent = ''; return; }
       }

@@ -561,6 +561,9 @@ const TRANSLATIONS = {
     'schedulingConflict.confirmSingle': 'Do you still want to assign {name} here?',
     'schedulingConflict.batchTitle': 'Scheduling Conflicts Found',
     'schedulingConflict.confirmBatch': 'Do you still want to save this schedule as planned?',
+    'schedulingConflict.sameDepartment': '{name} — {count} jobs here on {date}: {jobs}.',
+    'schedulingConflict.otherShift': '{name} — already in the shift "{title}" here on {date}.',
+    'schedulingConflict.checkFailed': '⚠️ Could not check whether these people are already busy (connection problem). Check before saving.',
 
     'joinDepartment.title': 'Join a Department',
     'joinDepartment.intro': "Forgot to request a department when you registered, or want to join another one? Pick it below — an admin there will approve it, same as any other request.",
@@ -4310,6 +4313,9 @@ const TRANSLATIONS = {
     'schedulingConflict.confirmSingle': 'Voulez-vous quand même assigner {name} ici ?',
     'schedulingConflict.batchTitle': 'Conflits d’horaire détectés',
     'schedulingConflict.confirmBatch': 'Voulez-vous quand même enregistrer ce planning tel quel ?',
+    'schedulingConflict.sameDepartment': '{name} — {count} tâches ici le {date} : {jobs}.',
+    'schedulingConflict.otherShift': '{name} — déjà dans le service « {title} » ici le {date}.',
+    'schedulingConflict.checkFailed': '⚠️ Impossible de vérifier si ces personnes sont déjà occupées (problème de connexion). Vérifiez avant d’enregistrer.',
 
     'joinDepartment.title': 'Rejoindre un département',
     'joinDepartment.intro': "Vous avez oublié de demander un département lors de votre inscription, ou vous souhaitez en rejoindre un autre ? Choisissez-le ci-dessous — un admin de ce département approuvera la demande, comme toute autre demande.",
