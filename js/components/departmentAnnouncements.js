@@ -7,6 +7,7 @@
 // department, reusing the existing single-department schema rather than
 // adding a join table.
 import { confirmDialog } from './confirmDialog.js';
+import { markSeen, attachSeenBy } from './seenBy.js';
 import { notifyDepartment } from '../utils/notifyDepartment.js';
 import { t, departmentLabel, formatDate } from '../i18n.js';
 
@@ -177,8 +178,11 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
           ${canDelete ? `<button type="button" data-action="delete" class="text-[10.5px] font-semibold text-rose-600 hover:text-rose-800 whitespace-nowrap">${t('moderation.delete')}</button>` : ''}
         </div>
         ${a.body ? `<p class="text-[11px] text-slate-500 mt-0.5 whitespace-pre-wrap">${escapeHtml(a.body)}</p>` : ''}
-        <div class="text-[9.5px] text-slate-400 mt-1">${escapeHtml(a.author?.full_name || '')} · ${escapeHtml(formatDate(a.created_at))}</div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1" data-meta>
+          <span class="text-[9.5px] text-slate-400">${escapeHtml(a.author?.full_name || '')} · ${escapeHtml(formatDate(a.created_at))}</span>
+        </div>
       `;
+      row.dataset.announcementId = a.id;
       if (canDelete) {
         row.querySelector('[data-action="delete"]').addEventListener('click', async () => {
           const confirmed = await confirmDialog({ message: t('moderation.confirmDeleteAnnouncement') });
@@ -193,6 +197,11 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
       }
       listEl.appendChild(row);
     });
+    // "Seen by" (sql/174): record that I saw these; authors/leaders get
+    // a "👁 Seen x/y" button on each.
+    markSeen(supabase, 'announcement', data.map((a) => a.id));
+    attachSeenBy(supabase, 'announcement', [...listEl.querySelectorAll('[data-announcement-id]')]
+      .map((el) => ({ id: el.dataset.announcementId, el: el.querySelector('[data-meta]') })));
   }
 }
 

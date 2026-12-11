@@ -11,12 +11,17 @@
 // visitors cause at most one YouTube check per minute.
 // Public on purpose (called with the anon key): it only says whether
 // the public channel is live.
+//
+// "We're live" alert (saas 177): the cron job check-live-status calls
+// this every 2 minutes with { all: true } and the cron secret; then every
+// church with a YouTube link is checked, and when one is live,
+// announce_live_stream() notifies that church's members (once per video).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { resolveTenant } from '../_shared/resolveTenant.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 const CACHE_SECONDS = 60;
@@ -78,21 +83,16 @@ async function checkLive(channelId: string) {
   };
 }
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-
-  const body0 = await req.json().catch(() => ({}));
-  const branding = await resolveTenant(admin, req, body0);
-  if (!branding) return json({ configured: false, live: false, schedule: [], timezone: 'America/Toronto' });
+// Live status of one church (cached 60 s).
+// deno-lint-ignore no-explicit-any
+async function statusFor(admin: any, branding: any): Promise<Record<string, unknown>> {
   const tid = branding.id;
   const sourceUrl = (branding?.youtube_url || '').trim();
-  const schedule = { schedule: Array.isArray(branding?.live_schedule) ? branding.live_schedule : [], timezone: branding?.live_timezone || 'America/Toronto' };
-  if (!sourceUrl) return json({ configured: false, live: false, ...schedule });
+  if (!sourceUrl) return { configured: false, live: false };
 
   const { data: cache } = await admin.from('live_status_cache').select('*').eq('tenant_id', tid).maybeSingle();
   const fresh = cache && cache.source_url === sourceUrl && Date.now() - new Date(cache.checked_at).getTime() < CACHE_SECONDS * 1000;
-  if (fresh) return json({ ...cache.payload, ...schedule });
+  if (fresh) return cache.payload;
 
   let channelId = cache && cache.source_url === sourceUrl ? cache.channel_id : null;
   let payload: Record<string, unknown>;
@@ -106,5 +106,40 @@ Deno.serve(async (req) => {
     payload = cache?.payload && cache.source_url === sourceUrl ? cache.payload : { configured: true, channel_url: sourceUrl, live: false, error: 'check_failed' };
   }
   await admin.from('live_status_cache').upsert({ tenant_id: tid, source_url: sourceUrl, channel_id: channelId, payload, checked_at: new Date().toISOString() });
+  return payload;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+
+  const body0 = await req.json().catch(() => ({}));
+
+  // Cron: check every church and send the "We're live" alert.
+  if (body0?.all === true) {
+    const secret = req.headers.get('x-cron-secret') || '';
+    const { data: ok } = await admin.rpc('check_cron_secret', { p_secret: secret });
+    if (ok !== true) return new Response(JSON.stringify({ error: 'forbidden' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const { data: churches } = await admin.from('tenants').select('id, youtube_url')
+      .is('deleted_at', null).not('youtube_url', 'is', null).neq('youtube_url', '');
+    let checked = 0;
+    let announced = 0;
+    for (const church of churches ?? []) {
+      try {
+        const p = await statusFor(admin, church);
+        checked += 1;
+        if (p.live && p.video_id) {
+          const { data: sent } = await admin.rpc('announce_live_stream', { p_tenant: church.id, p_video_id: p.video_id, p_title: p.title ?? null });
+          if (sent === true) announced += 1;
+        }
+      } catch (_e) { /* next church */ }
+    }
+    return json({ checked, announced });
+  }
+
+  const branding = await resolveTenant(admin, req, body0);
+  if (!branding) return json({ configured: false, live: false, schedule: [], timezone: 'America/Toronto' });
+  const schedule = { schedule: Array.isArray(branding?.live_schedule) ? branding.live_schedule : [], timezone: branding?.live_timezone || 'America/Toronto' };
+  const payload = await statusFor(admin, branding);
   return json({ ...payload, ...schedule });
 });

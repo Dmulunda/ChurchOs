@@ -13,6 +13,7 @@
 import { t } from '../i18n.js';
 import { FLYER_SIZES } from '../flyerTemplates.js';
 import { registerUnsavedWork, unregisterUnsavedWork } from '../utils/unsavedWorkGuard.js';
+import { addServiceFlyer, nextServiceDate } from './serviceFlyers.js';
 import { confirmDialog } from './confirmDialog.js';
 
 let fabricPromise = null;
@@ -122,6 +123,17 @@ async function loadFonts(families, fabric) {
     } catch { /* system font or offline -- the browser falls back */ }
   }));
 }
+
+// Download sizes (flyersPage.js / editor Download dialog).
+const DOWNLOAD_FORMATS = [
+  { key: 'instagram-post', labelKey: 'flyers.dl.igPost', width: 1080, height: 1080 },
+  { key: 'instagram-portrait', labelKey: 'flyers.dl.igPortrait', width: 1080, height: 1350 },
+  { key: 'story', labelKey: 'flyers.dl.story', width: 1080, height: 1920 },
+  { key: 'facebook-post', labelKey: 'flyers.dl.fbPost', width: 1200, height: 630 },
+  { key: 'facebook-event', labelKey: 'flyers.dl.fbEvent', width: 1920, height: 1005 },
+  { key: 'youtube-thumbnail', labelKey: 'flyers.dl.ytThumb', width: 1280, height: 720 },
+  { key: 'screen-16-9', labelKey: 'flyers.dl.screen', width: 1920, height: 1080 },
+];
 
 const SWATCHES = ['#0B1F3A', '#E0B654', '#F6F4EF', '#FFFFFF', '#111827', '#7C3AED', '#DC2626', '#059669', '#2563EB', '#F97316'];
 const GRADIENT_PRESETS = [
@@ -342,7 +354,7 @@ function sampleColors(ctx, box, imgW, imgH) {
 export async function renderFlyerEditor(container, {
   supabase, tenantId, currentUserId, canManage,
   flyerId, template, sizeKey, logoUrl, eventPrefill, resumeDraft,
-  onBack, onSaved,
+  onBack, onSaved, openDownload = false, aiDesign = null, canDownload = false,
 }) {
   if (activeDraftInterval) { clearInterval(activeDraftInterval); activeDraftInterval = null; }
   if (activeKeyHandler) { document.removeEventListener('keydown', activeKeyHandler); activeKeyHandler = null; }
@@ -367,6 +379,7 @@ export async function renderFlyerEditor(container, {
     existingCategory = data.category;
     existingEventId = data.event_id;
   }
+  if (aiDesign?.size) size = aiDesign.size;
   if (!size) size = FLYER_SIZES.instagram_square;
   size = { width: size.width, height: size.height };
 
@@ -395,8 +408,7 @@ export async function renderFlyerEditor(container, {
               ${icon('page')}
               <select data-el="format-select" aria-label="${escapeAttr(t('flyers.format.label'))}">${sizeOptions()}</select>
             </label>` : ''}
-          ${btn('export-png', t('flyers.exportPng'), 'download')}
-          ${btn('export-pdf', t('flyers.exportPdf'), '')}
+          ${canDownload ? btn('download', t('flyers.download'), 'download') : ''}
           ${canManage ? `<button type="button" data-action="save" class="fly-btn fly-btn--primary">${t('flyers.save')}</button>` : ''}
         </div>
       </div>
@@ -485,6 +497,9 @@ export async function renderFlyerEditor(container, {
     await loadJson(resumeDraft.canvasJson);
   } else if (existingFlyer) {
     await loadJson(existingFlyer.canvas_json);
+  } else if (aiDesign) {
+    // Built further down, once history and uploads are ready (buildAiDesign).
+    canvas.backgroundColor = '#ffffff';
   } else {
     await loadFonts((template?.elements || []).map((e) => e.fontFamily).filter(Boolean), fabric);
     applyTemplate(fabric, canvas, template, size);
@@ -1489,6 +1504,111 @@ export async function renderFlyerEditor(container, {
     onSaved?.(workingFlyerId);
   });
 
+  // ---------- AI design (flyersPage.js "Create with AI", ai-flyer) ----------
+  // Turns the AI's layout into ordinary editable objects: background
+  // (colour, gradient or a photo cut from one of the source flyers),
+  // shapes, text boxes and photos cut from the source flyers.
+  async function cropSource(index, crop) {
+    const bmp = aiDesign.sources?.[index];
+    if (!bmp) return null;
+    const c = crop || { x: 0, y: 0, w: 1, h: 1 };
+    const sx = Math.max(0, Math.min(1, c.x)) * bmp.width;
+    const sy = Math.max(0, Math.min(1, c.y)) * bmp.height;
+    const sw = Math.max(0.02, Math.min(1 - (c.x || 0), c.w || 1)) * bmp.width;
+    const sh = Math.max(0.02, Math.min(1 - (c.y || 0), c.h || 1)) * bmp.height;
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(sw));
+    out.height = Math.max(1, Math.round(sh));
+    out.getContext('2d').drawImage(bmp, sx, sy, sw, sh, 0, 0, out.width, out.height);
+    const blob = await new Promise((r) => out.toBlob(r, 'image/jpeg', 0.9));
+    return blob ? uploadAsset(blob, `ai-photo-${index}`) : null;
+  }
+
+  async function buildAiDesign(design) {
+    setStatus(t('flyers.ai.building'));
+    restoring = true;
+    try {
+      const W = size.width;
+      const H = size.height;
+      const allowed = FONT_GROUPS.flatMap((g) => g.fonts);
+      const els = Array.isArray(design.elements) ? design.elements : [];
+      await loadFonts(els.filter((e) => e.type === 'text').map((e) => (allowed.includes(e.fontFamily) ? e.fontFamily : 'Montserrat')), fabric);
+      if (design.title) titleInput.value = String(design.title).slice(0, 120);
+
+      const bg = design.background || {};
+      if (bg.type === 'gradient') {
+        const dir = ['vertical', 'horizontal', 'diagonal'].includes(bg.direction) ? bg.direction : 'vertical';
+        const coords = { x1: 0, y1: 0, x2: 0, y2: H };
+        if (dir === 'horizontal') Object.assign(coords, { x2: W, y2: 0 });
+        if (dir === 'diagonal') Object.assign(coords, { x2: W, y2: H });
+        canvas.backgroundColor = new fabric.Gradient({ type: 'linear', gradientUnits: 'pixels', coords,
+          colorStops: [{ offset: 0, color: toHexColor(bg.from, '#0B1F3A') }, { offset: 1, color: toHexColor(bg.to, '#1E3A8A') }] });
+      } else {
+        canvas.backgroundColor = toHexColor(bg.color || bg.from, '#0B1F3A');
+      }
+      if (bg.type === 'photo') {
+        const url = await cropSource(bg.source, bg.crop).catch(() => null);
+        if (url) {
+          const img = await fabric.FabricImage.fromURL(url, { crossOrigin: 'anonymous' });
+          coverObject(img);
+          lockAsBackground(img);
+          canvas.add(img);
+          const dim = Math.max(0, Math.min(0.8, Number(bg.dim) || 0));
+          if (dim > 0) canvas.add(new fabric.Rect({ left: 0, top: 0, width: W, height: H, fill: `rgba(0,0,0,${dim})` }));
+        }
+      }
+
+      for (const el of els.slice(0, 40)) {
+        const left = (Number(el.left) || 0) * W;
+        const top = (Number(el.top) || 0) * H;
+        const w = Math.max(0.01, Number(el.width) || 0.2) * W;
+        const h = Math.max(0.01, Number(el.height) || 0.1) * H;
+        if (el.type === 'rect') {
+          const r = Math.max(0, Math.min(0.5, Number(el.radius) || 0)) * Math.min(w, h);
+          canvas.add(new fabric.Rect({ left, top, width: w, height: h, rx: r, ry: r,
+            fill: toHexColor(el.fill, '#ffffff'), opacity: el.opacity == null ? 1 : Math.max(0.05, Math.min(1, Number(el.opacity))) }));
+        } else if (el.type === 'circle') {
+          const d = Math.min(w, h);
+          canvas.add(new fabric.Circle({ left, top, radius: d / 2, fill: toHexColor(el.fill, '#ffffff'),
+            opacity: el.opacity == null ? 1 : Math.max(0.05, Math.min(1, Number(el.opacity))) }));
+        } else if (el.type === 'text' && el.text) {
+          const fam = allowed.includes(el.fontFamily) ? el.fontFamily : 'Montserrat';
+          const tb = new fabric.Textbox(String(el.text).slice(0, 600), {
+            left, top, width: w,
+            fontSize: Math.max(10, Math.round((Number(el.fontSize) || 0.04) * H)),
+            fontFamily: fam,
+            fill: toHexColor(el.fill, '#ffffff'),
+            fontWeight: el.fontWeight === 'bold' ? 'bold' : 'normal',
+            fontStyle: el.italic ? 'italic' : 'normal',
+            textAlign: ['left', 'center', 'right'].includes(el.textAlign) ? el.textAlign : 'left',
+            lineHeight: 1.12,
+          });
+          tb.flyerRole = el.role || null;
+          canvas.add(tb);
+        } else if (el.type === 'photo') {
+          const url = await cropSource(el.source, el.crop).catch(() => null);
+          if (!url) continue;
+          const img = await fabric.FabricImage.fromURL(url, { crossOrigin: 'anonymous' });
+          const sc = Math.min(w / img.width, h / img.height);
+          img.set({ left: left + (w - img.width * sc) / 2, top: top + (h - img.height * sc) / 2, scaleX: sc, scaleY: sc });
+          if (el.shape === 'circle') {
+            img.clipPath = new fabric.Circle({ radius: Math.min(img.width, img.height) / 2, originX: 'center', originY: 'center' });
+          }
+          canvas.add(img);
+        }
+      }
+      canvas.renderAll();
+      setStatus(t('flyers.ai.ready'), 'ok');
+    } catch (err) {
+      setStatus(t('flyers.ai.buildFailed', { message: err.message || String(err) }), 'error');
+    } finally {
+      restoring = false;
+      pushHistoryNow();
+      renderPanel();
+    }
+  }
+  if (aiDesign) await buildAiDesign(aiDesign.design || {});
+
   // ---------- export (also for read-only viewers) ----------
   function exportDataUrl(multiplier) {
     // Export at the real page size, whatever the on-screen zoom is.
@@ -1504,22 +1624,173 @@ export async function renderFlyerEditor(container, {
     return url;
   }
 
+  // Download in the size each place needs. The flyer itself is not
+  // changed: it is drawn into the chosen size, either whole (with a blurred
+  // copy filling the edges) or filling the frame (edges cropped).
+  async function composeFor(target, fit) {
+    canvas.discardActiveObject();
+    const need = fit === 'cover'
+      ? Math.max(target.width / size.width, target.height / size.height)
+      : Math.min(target.width / size.width, target.height / size.height);
+    const multiplier = Math.max(1, Math.min(3, need));
+    const src = exportDataUrl(multiplier);
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = src;
+    });
+    const out = document.createElement('canvas');
+    out.width = target.width;
+    out.height = target.height;
+    const ctx = out.getContext('2d');
+    const cover = Math.max(target.width / img.width, target.height / img.height);
+    if (fit === 'cover' || (img.width / img.height).toFixed(2) === (target.width / target.height).toFixed(2)) {
+      ctx.drawImage(img, (target.width - img.width * cover) / 2, (target.height - img.height * cover) / 2, img.width * cover, img.height * cover);
+      return out;
+    }
+    // Blurred edges: shrink a filled copy a lot, then stretch it back
+    // (works on every phone, unlike ctx.filter), and darken it a little.
+    const tiny = document.createElement('canvas');
+    tiny.width = Math.max(2, Math.round(target.width / 24));
+    tiny.height = Math.max(2, Math.round(target.height / 24));
+    const tctx = tiny.getContext('2d');
+    tctx.imageSmoothingEnabled = true;
+    const tc = Math.max(tiny.width / img.width, tiny.height / img.height);
+    tctx.drawImage(img, (tiny.width - img.width * tc) / 2, (tiny.height - img.height * tc) / 2, img.width * tc, img.height * tc);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(tiny, 0, 0, target.width, target.height);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(0, 0, target.width, target.height);
+    const contain = Math.min(target.width / img.width, target.height / img.height);
+    ctx.drawImage(img, (target.width - img.width * contain) / 2, (target.height - img.height * contain) / 2, img.width * contain, img.height * contain);
+    return out;
+  }
+
+  function openDownloadDialog() {
+    const formats = [{ key: 'original', labelKey: 'flyers.dl.original', width: size.width, height: size.height }, ...DOWNLOAD_FORMATS];
+    const root = document.createElement('div');
+    root.className = 'fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/50 p-0 sm:p-4';
+    root.innerHTML = `
+      <div class="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto">
+        <div class="flex items-center justify-between px-5 pt-4 pb-2">
+          <h2 class="text-base font-bold text-slate-900">⬇ ${escapeHtml(t('flyers.dl.title'))}</h2>
+          <button type="button" data-close class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
+        </div>
+        <div class="px-5 pb-5 space-y-4">
+          <div>
+            <p class="text-xs font-semibold text-slate-500 mb-1.5">${escapeHtml(t('flyers.dl.format'))}</p>
+            <div class="grid grid-cols-1 gap-1.5" data-formats>
+              ${formats.map((f, i) => `<label class="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 cursor-pointer text-sm">
+                <input type="radio" name="dl-format" value="${f.key}" ${i === 0 ? 'checked' : ''} />
+                <span class="flex-1">${escapeHtml(t(f.labelKey))}</span>
+                <span class="text-xs text-slate-400">${f.width}×${f.height}</span></label>`).join('')}
+            </div>
+          </div>
+          <div data-fit-wrap>
+            <p class="text-xs font-semibold text-slate-500 mb-1.5">${escapeHtml(t('flyers.dl.fit'))}</p>
+            <div class="flex flex-wrap gap-2">
+              <label class="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-300 text-sm"><input type="radio" name="dl-fit" value="contain" checked />${escapeHtml(t('flyers.dl.fitWhole'))}</label>
+              <label class="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-300 text-sm"><input type="radio" name="dl-fit" value="cover" />${escapeHtml(t('flyers.dl.fitFill'))}</label>
+            </div>
+          </div>
+          <div>
+            <p class="text-xs font-semibold text-slate-500 mb-1.5">${escapeHtml(t('flyers.dl.fileType'))}</p>
+            <div class="flex flex-wrap gap-2">
+              ${['png', 'jpg', 'pdf'].map((x, i) => `<label class="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-300 text-sm"><input type="radio" name="dl-type" value="${x}" ${i === 0 ? 'checked' : ''} />${x.toUpperCase()}</label>`).join('')}
+            </div>
+          </div>
+          <div class="rounded-xl bg-slate-100 p-2 flex items-center justify-center min-h-[140px]"><img data-preview alt="" class="max-h-56 max-w-full shadow" /></div>
+          <button type="button" data-go class="w-full py-2.5 rounded-xl bg-indigo-600 text-white font-semibold">⬇ ${escapeHtml(t('flyers.dl.download'))}</button>
+          <p data-msg class="text-xs text-rose-600"></p>
+          <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+            <p class="text-sm font-semibold text-slate-700">📺 ${escapeHtml(t('serviceFlyers.addFromEditor'))}</p>
+            <p class="text-xs text-slate-500 mb-2">${escapeHtml(t('serviceFlyers.addFromEditorHint'))}</p>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="date" data-sf-date class="border border-slate-300 rounded-lg px-2 py-1.5 text-sm" />
+              <button type="button" data-sf-add class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold disabled:opacity-50">＋ ${escapeHtml(t('serviceFlyers.add'))}</button>
+            </div>
+            <p data-sf-msg class="text-xs mt-1"></p>
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(root);
+    const close = () => root.remove();
+    root.querySelector('[data-close]').addEventListener('click', close);
+    root.addEventListener('click', (e) => { if (e.target === root) close(); });
+    const pick = (name) => root.querySelector(`input[name="${name}"]:checked`).value;
+    const targetOf = () => formats.find((f) => f.key === pick('dl-format'));
+    let previewTimer = null;
+    async function preview() {
+      const tgt = targetOf();
+      root.querySelector('[data-fit-wrap]').classList.toggle('hidden', tgt.key === 'original');
+      const scale = Math.min(1, 480 / Math.max(tgt.width, tgt.height));
+      try {
+        const out = await composeFor({ width: Math.round(tgt.width * scale), height: Math.round(tgt.height * scale) }, pick('dl-fit'));
+        root.querySelector('[data-preview]').src = out.toDataURL('image/jpeg', 0.8);
+      } catch { /* preview only */ }
+    }
+    root.querySelectorAll('input[type="radio"]').forEach((r) => r.addEventListener('change', () => { clearTimeout(previewTimer); previewTimer = setTimeout(preview, 60); }));
+    preview();
+    const sfDate = root.querySelector('[data-sf-date]');
+    sfDate.value = nextServiceDate();
+    root.querySelector('[data-sf-add]').addEventListener('click', async (e) => {
+      const m = root.querySelector('[data-sf-msg]');
+      if (!sfDate.value) return;
+      e.target.disabled = true;
+      m.className = 'text-xs mt-1 text-slate-500';
+      m.textContent = t('common.saving');
+      try {
+        // Full flyer, at most about 2400 px on its longest side.
+        const mult = Math.max(0.5, Math.min(3, 2400 / Math.max(size.width, size.height)));
+        canvas.discardActiveObject();
+        const blob = await (await fetch(exportDataUrl(mult))).blob();
+        const { data: savedRow } = await supabase.from('flyers').select('id').eq('id', workingFlyerId).maybeSingle();
+        await addServiceFlyer(supabase, {
+          blob, serviceDate: sfDate.value, title: titleInput.value.trim() || t('serviceFlyers.untitled'),
+          sourceFlyerId: savedRow ? workingFlyerId : null,
+        });
+        m.className = 'text-xs mt-1 text-emerald-700';
+        m.textContent = t('serviceFlyers.addedForDate', { date: sfDate.value });
+      } catch (err) {
+        m.className = 'text-xs mt-1 text-rose-600';
+        m.textContent = t('serviceFlyers.saveFailed', { message: err.message || String(err) });
+      } finally {
+        e.target.disabled = false;
+      }
+    });
+
+    root.querySelector('[data-go]').addEventListener('click', async (e) => {
+      const tgt = targetOf();
+      const type = pick('dl-type');
+      const base = `${(titleInput.value.trim() || 'flyer').replace(/[\\/:*?"<>|]+/g, '_')}${tgt.key === 'original' ? '' : `-${tgt.key}`}`;
+      e.target.disabled = true;
+      try {
+        const out = await composeFor({ width: tgt.width, height: tgt.height }, tgt.key === 'original' ? 'cover' : pick('dl-fit'));
+        if (type === 'pdf') {
+          if (!window.jspdf) throw new Error(t('flyers.exportUnavailable'));
+          const { jsPDF } = window.jspdf;
+          const doc = new jsPDF({ orientation: out.width > out.height ? 'landscape' : 'portrait', unit: 'px', format: [out.width, out.height] });
+          doc.addImage(out.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, out.width, out.height);
+          doc.save(`${base}.pdf`);
+        } else if (type === 'jpg') {
+          downloadDataUrl(out.toDataURL('image/jpeg', 0.92), `${base}.jpg`);
+        } else {
+          downloadDataUrl(out.toDataURL('image/png'), `${base}.png`);
+        }
+        close();
+      } catch (err) {
+        root.querySelector('[data-msg]').textContent = err.message || String(err);
+        e.target.disabled = false;
+      }
+    });
+  }
+
   function wireExports() {
-    container.querySelector('[data-action="export-png"]').addEventListener('click', () => {
-      canvas.discardActiveObject();
-      downloadDataUrl(exportDataUrl(2), `${titleInput.value.trim() || 'flyer'}.png`);
-    });
-    container.querySelector('[data-action="export-pdf"]').addEventListener('click', () => {
-      if (!window.jspdf) { setStatus(t('flyers.exportUnavailable'), 'error'); return; }
-      canvas.discardActiveObject();
-      const dataUrl = exportDataUrl(2);
-      const w = size.width * 2;
-      const h = size.height * 2;
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ orientation: w > h ? 'landscape' : 'portrait', unit: 'px', format: [w, h] });
-      doc.addImage(dataUrl, 'PNG', 0, 0, w, h);
-      doc.save(`${titleInput.value.trim() || 'flyer'}.pdf`);
-    });
+    if (!canDownload) return;
+    container.querySelector('[data-action="download"]')?.addEventListener('click', openDownloadDialog);
+    if (openDownload) setTimeout(openDownloadDialog, 50);
   }
 }
 

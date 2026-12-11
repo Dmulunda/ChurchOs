@@ -12,6 +12,7 @@
 // they're a broadcast, not a conversation).
 import { getGlobalRole } from '../departments.js';
 import { confirmDialog } from './confirmDialog.js';
+import { markSeen, attachSeenBy } from './seenBy.js';
 import { t, departmentLabel, formatDate } from '../i18n.js';
 
 const GLOBAL_MESSAGE_ROLES = ['super_admin', 'pastor_admin', 'church_secretary'];
@@ -368,13 +369,17 @@ export function createInboxModal({ supabase, currentUserId, onRead }) {
     }
 
     announcementsPanelEl.innerHTML = data.map((a) => `
-      <div class="border border-slate-200 rounded-lg p-3">
+      <div class="border border-slate-200 rounded-lg p-3" data-announcement-id="${a.id}">
         <div class="text-xs font-semibold text-slate-500">${escapeHtml(a.department?.name || '')} · ${escapeHtml(a.author?.full_name || '')}</div>
         <div class="font-medium text-slate-800 mt-1">${escapeHtml(a.title)}</div>
         ${a.body ? `<p class="text-sm text-slate-600 mt-1 whitespace-pre-wrap">${escapeHtml(a.body)}</p>` : ''}
-        <div class="text-xs text-slate-400 mt-2">${escapeHtml(formatDate(a.created_at))}</div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2" data-meta><span class="text-xs text-slate-400">${escapeHtml(formatDate(a.created_at))}</span></div>
       </div>
     `).join('');
+    // "Seen by" (sql/174)
+    markSeen(supabase, 'announcement', data.map((a) => a.id));
+    attachSeenBy(supabase, 'announcement', [...announcementsPanelEl.querySelectorAll('[data-announcement-id]')]
+      .map((el) => ({ id: el.dataset.announcementId, el: el.querySelector('[data-meta]') })));
   }
 
   function open() {

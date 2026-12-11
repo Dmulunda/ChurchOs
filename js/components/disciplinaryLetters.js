@@ -447,9 +447,8 @@ export function createDisciplinaryLettersAdminModal({ supabase, currentUserId })
         return;
       }
 
-      // Best-effort — the in-app notification (sql/087's trigger) has
-      // already landed regardless of whether this push succeeds.
-      supabase.functions.invoke('send-push', { body: { kind: 'disciplinary_letter', letter_id: letter.id } }).catch(() => {});
+      // The in-app notification (sql/087's trigger) is pushed to the
+      // member's phone by the notifications trigger (sql/171).
 
       load();
     });

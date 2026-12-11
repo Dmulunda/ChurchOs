@@ -115,6 +115,12 @@ self.addEventListener('push', (event) => {
     icon: 'img/icons/icon-192.png',
     badge: 'img/icons/icon-192.png',
     data: { url: data.url || './' },
+    // Like other apps: buzz, and show each notification separately
+    // (a unique tag) on the lock screen and in the notification list.
+    vibrate: [200, 100, 200],
+    tag: data.tag || `cop-${Date.now()}`,
+    renotify: true,
+    timestamp: Date.now(),
   }));
 });
 
@@ -124,7 +130,14 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsList) => {
       for (const client of clientsList) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          // App already open: show the Notifications list there
+          // (js/components/notificationAlerts.js listens for this).
+          if (targetUrl.includes('notifications=1')) client.postMessage({ type: 'open-notifications' });
+          else if (targetUrl.includes('chat=')) client.postMessage({ type: 'open-chat', chat: new URL(targetUrl, self.location.href).searchParams.get('chat') });
+          else if (targetUrl.includes('live.html') && 'navigate' in client) return client.focus().then((c) => (c || client).navigate(targetUrl));
+          return client.focus();
+        }
       }
       return self.clients.openWindow(targetUrl);
     }),

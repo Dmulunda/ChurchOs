@@ -34,6 +34,56 @@ import { createProjectionThemeModal } from './projectionThemeModal.js';
 import * as localMediaStore from '../utils/localMediaStore.js';
 import { isSupported as voiceSupported, buildBookAliases, createVoiceVerseDetector } from '../utils/voiceVerseDetector.js';
 import { parseReference } from '../utils/bibleReferenceParser.js';
+import { todayLocal } from '../utils/date.js';
+
+// ---------- Calendar flyers ----------
+// Flyers attached to Church Program events (Calendar / Upcoming events),
+// offered in the Image panel so Media can put them on the projector.
+// A flyer is usually square or portrait, so it is turned into a 16:9
+// screen image first: the whole flyer centred on blurred edges, or
+// filling the screen (edges cropped).
+const CALENDAR_FLYER_BUCKET = 'church-program-flyers';
+const SCREEN_W = 1920;
+const SCREEN_H = 1080;
+
+function loadCorsImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image'));
+    img.src = src;
+  });
+}
+
+async function flyerToScreenImage(src, fit) {
+  const img = await loadCorsImage(src);
+  const iw = img.naturalWidth;
+  const ih = img.naturalHeight;
+  const out = document.createElement('canvas');
+  out.width = SCREEN_W;
+  out.height = SCREEN_H;
+  const ctx = out.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  const cover = Math.max(SCREEN_W / iw, SCREEN_H / ih);
+  if (fit === 'fill') {
+    ctx.drawImage(img, (SCREEN_W - iw * cover) / 2, (SCREEN_H - ih * cover) / 2, iw * cover, ih * cover);
+  } else {
+    // Blurred edges: shrink a filled copy a lot, stretch it back, darken.
+    const tiny = document.createElement('canvas');
+    tiny.width = 80;
+    tiny.height = 45;
+    const tc = Math.max(80 / iw, 45 / ih);
+    tiny.getContext('2d').drawImage(img, (80 - iw * tc) / 2, (45 - ih * tc) / 2, iw * tc, ih * tc);
+    ctx.drawImage(tiny, 0, 0, SCREEN_W, SCREEN_H);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    const contain = Math.min(SCREEN_W / iw, SCREEN_H / ih);
+    ctx.drawImage(img, (SCREEN_W - iw * contain) / 2, (SCREEN_H - ih * contain) / 2, iw * contain, ih * contain);
+  }
+  return new Promise((resolve) => out.toBlob(resolve, 'image/jpeg', 0.92));
+}
 
 // Lazy-loaded only when the Presentation panel's PDF import is
 // actually used -- same version/CDN already proven elsewhere in this
@@ -268,6 +318,17 @@ export function renderProjectionControl(container, { supabase }) {
         </div>
 
         <div data-el="image-kind-panel" class="hidden">
+          <div data-el="calendar-flyers" class="mb-4 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3">
+            <div class="flex items-center justify-between gap-2 mb-1 flex-wrap">
+              <p class="text-sm font-semibold text-slate-700">📅 ${t('projection.calendarFlyers')}</p>
+              <div class="flex gap-1 text-xs" data-el="calendar-flyer-fit">
+                <button type="button" data-fit="whole" class="px-2 py-1 rounded-full border">${t('projection.flyerFitWhole')}</button>
+                <button type="button" data-fit="fill" class="px-2 py-1 rounded-full border">${t('projection.flyerFitFill')}</button>
+              </div>
+            </div>
+            <p class="text-xs text-slate-500 mb-2">${t('projection.calendarFlyersHint')}</p>
+            <div data-el="calendar-flyer-list" class="flex gap-2 overflow-x-auto pb-1"><p class="text-xs text-slate-400">${t('common.loading')}</p></div>
+          </div>
           <label class="inline-block px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-medium hover:bg-slate-200 cursor-pointer mb-3">
             ${t('projection.uploadImage')}
             <input type="file" accept="image/*" multiple data-el="image-input" class="hidden" />
@@ -670,6 +731,89 @@ export function renderProjectionControl(container, { supabase }) {
     imagePreviewEl.classList.remove('hidden');
     projectImageBtn.disabled = false;
   }
+
+  // ---- Calendar flyers (Church Program events with a flyer) ----
+  const calendarFlyerListEl = container.querySelector('[data-el="calendar-flyer-list"]');
+  const calendarFlyerFitEl = container.querySelector('[data-el="calendar-flyer-fit"]');
+  let calendarFlyerFit = 'whole';
+  let calendarFlyers = [];
+  function paintFlyerFit() {
+    calendarFlyerFitEl.querySelectorAll('[data-fit]').forEach((b) => {
+      const on = b.dataset.fit === calendarFlyerFit;
+      b.className = `px-2 py-1 rounded-full border ${on ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-300 text-slate-600'}`;
+    });
+  }
+  calendarFlyerFitEl.querySelectorAll('[data-fit]').forEach((b) => b.addEventListener('click', () => {
+    calendarFlyerFit = b.dataset.fit;
+    paintFlyerFit();
+  }));
+  paintFlyerFit();
+
+  async function loadCalendarFlyers() {
+    try {
+      const { data: rows, error } = await supabase
+        .from('church_program_dates')
+        .select('date, program:church_programs!program_id ( id, title, flyer_storage_path )')
+        .gte('date', todayLocal())
+        .order('date', { ascending: true })
+        .limit(60);
+      if (error) throw error;
+      const seen = new Map();
+      (rows || []).forEach((r) => {
+        if (!r.program?.flyer_storage_path || seen.has(r.program.id)) return;
+        seen.set(r.program.id, { id: r.program.id, title: r.program.title, date: r.date, path: r.program.flyer_storage_path });
+      });
+      let fromCalendar = [...seen.values()];
+      if (fromCalendar.length) {
+        const { data: signed } = await supabase.storage.from(CALENDAR_FLYER_BUCKET)
+          .createSignedUrls(fromCalendar.map((f) => f.path), 6 * 3600);
+        fromCalendar.forEach((f, i) => { f.url = signed?.[i]?.signedUrl || null; f.kind = 'calendar'; });
+        fromCalendar = fromCalendar.filter((f) => f.url);
+      }
+      // Flyers Media admins chose for a service (Flyers → Service flyers),
+      // today and the next two weeks, shown first.
+      const until = new Date();
+      until.setDate(until.getDate() + 14);
+      const untilIso = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, '0')}-${String(until.getDate()).padStart(2, '0')}`;
+      const { data: svc } = await supabase.from('service_flyers')
+        .select('id, service_date, title, image_path')
+        .gte('service_date', todayLocal()).lte('service_date', untilIso)
+        .order('service_date').order('sort_order').order('created_at');
+      const fromService = (svc || []).map((r) => ({
+        id: r.id, kind: 'service', title: r.title, date: r.service_date,
+        url: supabase.storage.from('flyers').getPublicUrl(r.image_path).data.publicUrl,
+      }));
+      calendarFlyers = [...fromService, ...fromCalendar];
+      if (!calendarFlyers.length) {
+        calendarFlyerListEl.innerHTML = `<p class="text-xs text-slate-400">${t('projection.calendarFlyersNone')}</p>`;
+        return;
+      }
+      const today = todayLocal();
+      calendarFlyerListEl.innerHTML = calendarFlyers.map((f, i) => `
+        <button type="button" data-calendar-flyer="${i}" title="${escapeAttr(f.title)}" class="shrink-0 w-28 text-left rounded-lg bg-white border ${f.kind === 'service' ? 'border-emerald-300' : 'border-slate-200'} hover:border-indigo-400 overflow-hidden">
+          <img src="${escapeAttr(f.url)}" alt="" class="w-28 h-20 object-cover bg-slate-100" />
+          <span class="block px-1.5 pt-1 text-[11px] font-medium text-slate-700 truncate">${escapeHtml(f.title)}</span>
+          <span class="block px-1.5 pb-1 text-[10px] ${f.kind === 'service' ? 'text-emerald-700' : 'text-slate-400'}">${f.kind === 'service' ? '📺' : '📅'} ${escapeHtml(f.date === today ? t('projection.flyerToday') : f.date)}</span>
+        </button>`).join('');
+      calendarFlyerListEl.querySelectorAll('[data-calendar-flyer]').forEach((btn) => btn.addEventListener('click', async () => {
+        const f = calendarFlyers[Number(btn.dataset.calendarFlyer)];
+        btn.classList.add('opacity-50');
+        try {
+          const blob = await flyerToScreenImage(f.url, calendarFlyerFit);
+          if (!blob) throw new Error('image');
+          selectImageFile(blob);
+          imagePreviewEl.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+        } catch {
+          calendarFlyerListEl.insertAdjacentHTML('beforeend', `<p class="text-xs text-rose-600">${t('projection.calendarFlyerFailed')}</p>`);
+        } finally {
+          btn.classList.remove('opacity-50');
+        }
+      }));
+    } catch {
+      calendarFlyerListEl.innerHTML = `<p class="text-xs text-rose-600">${t('projection.calendarFlyerFailed')}</p>`;
+    }
+  }
+  loadCalendarFlyers();
 
   let imageThumbnailUrls = [];
   async function renderImageLibrary() {

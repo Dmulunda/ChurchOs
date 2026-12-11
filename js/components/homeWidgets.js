@@ -7,6 +7,7 @@
 // authenticated-client reads -- RLS already scopes everything to the
 // caller's own tenant, same as every other read in this app.
 import { t, appLocale } from '../i18n.js';
+import { markSeen } from './seenBy.js';
 
 const CARD = 'home-card flex flex-col';
 
@@ -252,6 +253,7 @@ export async function renderAnnouncementsWidget(container, { supabase }) {
     </div>
   `).join('');
   container.appendChild(list);
+  markSeen(supabase, 'announcement', data.map((a) => a.id)); // "Seen by" (sql/174)
 }
 
 function escapeHtml(str) {

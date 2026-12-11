@@ -9,6 +9,7 @@
 // program's nearest upcoming date passes (a multi-date program keeps
 // popping up across all of its dates, not just the first one).
 import { t } from '../i18n.js';
+import { markSeen } from './seenBy.js';
 import { todayLocal } from '../utils/date.js';
 
 const FLYER_BUCKET = 'church-program-flyers';
@@ -64,6 +65,7 @@ export async function checkSpecialProgramPopup(supabase) {
     flyerUrl = signed?.signedUrl || null;
   }
 
+  markSeen(supabase, 'program', [program.id]); // "Seen by" (saas 177)
   showPopup({ title: program.title, date: nextDate.date }, flyerUrl);
   localStorage.setItem(POPUP_SEEN_KEY, today);
 }

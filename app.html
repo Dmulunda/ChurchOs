@@ -615,6 +615,11 @@
                   class="hidden w-full text-left px-3 py-2 rounded-lg font-medium transition-colors hover:bg-slate-800">
             Equipment
           </button>
+          <!-- Media & Tech admins: flyers chosen for a church service. -->
+          <button data-tab-target="dept-service-flyers" data-i18n="serviceFlyers.title" id="dept-service-flyers-nav-btn" data-nav-group="dept-service-flyers-nav"
+                  class="hidden w-full text-left px-3 py-2 rounded-lg font-medium transition-colors hover:bg-slate-800">
+            Service flyers
+          </button>
           <!-- Cleaning only: supplies/stock tracking. -->
           <button data-tab-target="dept-supplies" data-i18n="nav.supplies" id="dept-supplies-nav-btn" data-nav-group="dept-supplies-nav"
                   class="hidden w-full text-left px-3 py-2 rounded-lg font-medium transition-colors hover:bg-slate-800">
@@ -786,6 +791,14 @@
       <section data-tab-panel="dept-projection" class="hidden">
         <h1 class="text-2xl font-bold mb-4" data-i18n="nav.projection">Projection</h1>
         <div id="dept-projection-content">
+          <p class="text-slate-500 bg-white rounded-xl shadow p-4 sm:p-6" data-i18n="common.loading">Loading…</p>
+        </div>
+      </section>
+
+      <!-- Media & Tech admins: service flyers. -->
+      <section data-tab-panel="dept-service-flyers" class="hidden">
+        <h1 class="text-2xl font-bold mb-4" data-i18n="serviceFlyers.title">Service flyers</h1>
+        <div id="dept-service-flyers-content">
           <p class="text-slate-500 bg-white rounded-xl shadow p-4 sm:p-6" data-i18n="common.loading">Loading…</p>
         </div>
       </section>

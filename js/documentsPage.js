@@ -7,6 +7,7 @@
 import { getEffectiveSupabase, getMyDepartments } from './departments.js';
 import { t, formatDate, departmentLabel } from './i18n.js';
 import { attachAiWriter } from './components/aiWriter.js';
+import { markSeen, attachSeenBy } from './components/seenBy.js';
 
 const BUCKET = 'church-documents';
 const KINDS = ['minutes', 'file', 'link'];
@@ -125,6 +126,9 @@ export async function renderDocumentsTab() {
         </article>`).join('')}`).join('');
 
     listEl.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openDoc(docs.find((x) => x.id === b.dataset.open))));
+    // "Seen by" (sql/174): authors/managers see who opened each item.
+    attachSeenBy(supabase, 'document', [...listEl.querySelectorAll('[data-doc]')]
+      .map((el) => ({ id: el.dataset.doc, el: el.querySelector('.flex.flex-wrap.items-center.gap-1') })));
     listEl.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
       renderForm(docs.find((x) => x.id === b.dataset.edit));
       formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -139,6 +143,7 @@ export async function renderDocumentsTab() {
   async function openDoc(d) {
     const slot = listEl.querySelector(`[data-detail="${d.id}"]`);
     if (slot.innerHTML) { slot.innerHTML = ''; return; }
+    markSeen(supabase, 'document', [d.id]); // "Seen by" (sql/174)
     const section = (label, text) => (text ? `<div><p class="text-xs font-semibold text-slate-500 uppercase tracking-wide">${label}</p><p class="text-sm whitespace-pre-line">${escapeHtml(text)}</p></div>` : '');
     let action = '';
     if (d.kind === 'link' && d.url) action = `<a href="${escapeHtml(d.url)}" target="_blank" rel="noopener noreferrer" class="inline-block px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-medium">🔗 ${t('documents.openLink')}</a>`;

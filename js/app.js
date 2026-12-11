@@ -2,6 +2,7 @@
 import { supabase } from './supabaseClient.js';
 import { initVersionCheck } from './versionCheck.js';
 import { initLiveBanner } from './components/liveBanner.js';
+import { initNotificationAlerts, stopNotificationAlerts } from './components/notificationAlerts.js';
 import { renderSchedulingTab } from './scheduling.js';
 import { renderSongbookTab } from './songbook.js';
 import { renderVoiceExercises } from './components/voiceExercises.js';
@@ -14,6 +15,7 @@ import { renderDeptDashboardTab, HEADCOUNT_DEPARTMENT_KEYS } from './deptDashboa
 import { renderHeadcountTallyTab } from './headcountTallyPage.js';
 import { renderDeptProjectionTab, teardownProjectionIfActive } from './deptProjection.js';
 import { renderDepartmentSuppliesTab } from './components/departmentSupplies.js';
+import { renderServiceFlyersTab } from './components/serviceFlyers.js';
 import { renderEquipmentInventoryTab, renderInventoryPage, probeInventoryPage, equipmentExtendedAvailable } from './components/equipmentInventory.js';
 import { renderDeptSchedulingTab } from './deptScheduling.js';
 import { renderSuperAdminHomeTab, openGuestOnboardingHub, openDirectory } from './superAdminHome.js';
@@ -42,6 +44,7 @@ import { createViewAsPickerModal } from './components/viewAsPicker.js';
 import { createReportAbsenceModal } from './components/reportAbsenceModal.js';
 import { createJoinDepartmentModal } from './components/joinDepartmentModal.js';
 import { createInboxModal } from './components/inboxModal.js';
+import { createChatHub } from './components/chatHub.js';
 import { createNotificationsModal } from './components/notificationsModal.js';
 import { createRulesModal } from './components/rulesModal.js';
 import { createTenantLogoModal } from './components/tenantLogoModal.js';
@@ -437,6 +440,7 @@ const lazyTabs = {
   'dept-supplies': renderDepartmentSuppliesTab,
   'child-checkin': renderChildCheckinTab,
   'dept-equipment': renderEquipmentInventoryTab,
+  'dept-service-flyers': renderServiceFlyersTab,
   inventory: renderInventoryPage,
   'headcount-tally': renderHeadcountTallyTab,
   'super-home': renderSuperAdminHomeTab,
@@ -555,7 +559,7 @@ try { departmentLastTab = JSON.parse(localStorage.getItem(DEPARTMENT_LAST_TAB_KE
 const DEPARTMENT_RELATIVE_TABS = new Set([
   'dashboard', 'scheduling', 'songbook', 'voice-exercises', 'uniform', 'members',
   'dept-dashboard', 'dept-scheduling', 'dept-projection', 'headcount-tally',
-  'dept-supplies', 'dept-equipment', 'child-checkin',
+  'dept-supplies', 'dept-equipment', 'dept-service-flyers', 'child-checkin',
 ]);
 
 // Exported so other tab modules can navigate the user elsewhere --
@@ -689,6 +693,7 @@ function rememberedDeptTab(active, isChoir) {
     case 'uniform': return (isChoir || active.key === 'ushers') ? tab : null;
     case 'dept-projection': return active.key === 'media_tech' && isMediaAdmin() ? tab : null;
     case 'dept-equipment': return active.key === 'media_tech' && isMediaAdmin() ? tab : null;
+    case 'dept-service-flyers': return active.key === 'media_tech' && isMediaAdmin() ? tab : null;
     case 'dept-supplies': return active.key === 'cleaning' || ADMIN_ROLES.includes(active.role) ? tab : null;
     case 'child-checkin': return active.key === 'ecodem' && childCheckinAvailable ? tab : null;
     case 'headcount-tally': return HEADCOUNT_DEPARTMENT_KEYS.includes(active.key) ? tab : null;
@@ -718,7 +723,7 @@ function isMediaAdmin() {
 function isAnyDepartmentAdmin() {
   return getMyDepartments().some((d) => ADMIN_ROLES.includes(d.role));
 }
-const MEDIA_ADMIN_TABS = ['events', 'flyers', 'dept-projection', 'dept-equipment'];
+const MEDIA_ADMIN_TABS = ['events', 'flyers', 'dept-projection', 'dept-equipment', 'dept-service-flyers'];
 function canOpenTab(name) {
   if (MEDIA_ADMIN_TABS.includes(name)) return isMediaAdmin();
   return true;
@@ -1004,6 +1009,7 @@ function applyActiveDepartment() {
   const mediaAdminHere = isDeptDashboardKind && active.key === 'media_tech' && isMediaAdmin();
   forEachNavGroup('dept-projection-nav', (el) => el.classList.toggle('hidden', !mediaAdminHere));
   forEachNavGroup('dept-equipment-nav', (el) => el.classList.toggle('hidden', !mediaAdminHere));
+  forEachNavGroup('dept-service-flyers-nav', (el) => el.classList.toggle('hidden', !mediaAdminHere));
   // Supplies: Cleaning (all members) and every department's admins.
   forEachNavGroup('dept-supplies-nav', (el) => el.classList.toggle('hidden', !(isDeptDashboardKind && (active.key === 'cleaning' || ADMIN_ROLES.includes(active.role)))));
   // Children's check-in: Sunday School only, once sql/149 is applied.
@@ -1036,6 +1042,7 @@ function applyActiveDepartment() {
     loadedTabs.delete('dept-scheduling');
     loadedTabs.delete('dept-projection');
     loadedTabs.delete('dept-equipment');
+    loadedTabs.delete('dept-service-flyers');
     loadedTabs.delete('dept-supplies');
     loadedTabs.delete('child-checkin');
     loadedTabs.delete('headcount-tally');
@@ -1237,12 +1244,17 @@ accountMenuDialog.addEventListener('click', (e) => {
   if (actionBtn) closeAccountMenu();
 });
 
-notificationsBtn.addEventListener('click', () => {
+function openNotificationsList() {
   const notificationsUserId = getViewAsTarget()?.id || currentUserId;
+  if (!notificationsUserId) return;
   const modal = createNotificationsModal({ supabase: getEffectiveSupabase(), currentUserId: notificationsUserId, onRead: refreshNotificationsBadge });
   modal.open();
   closeSidebar();
-});
+}
+
+notificationsBtn.addEventListener('click', openNotificationsList);
+// A phone notification was tapped while the app was already open (sw.js).
+window.addEventListener('cop:open-notifications', openNotificationsList);
 
 // ---- Quick Access dialog (mobile bottom bar's 3-line icon) ----
 // Ported from Main for the same "phone look" -- everything that isn't
@@ -1286,6 +1298,7 @@ function buildQuickAccessItems() {
     if (isChoir || active.key === 'ushers') items.push({ icon: '🎽', label: t('nav.uniform'), tab: 'uniform' });
     if (active.key === 'media_tech' && hasFeature('projection') && isMediaAdmin()) items.push({ icon: '🎥', label: t('nav.projection'), tab: 'dept-projection' });
     if (active.key === 'media_tech' && isMediaAdmin()) items.push({ icon: '🎦', label: t('nav.equipment'), tab: 'dept-equipment' });
+    if (active.key === 'media_tech' && isMediaAdmin()) items.push({ icon: '📺', label: t('serviceFlyers.title'), tab: 'dept-service-flyers' });
     if (active.key === 'cleaning' || ADMIN_ROLES.includes(active.role)) items.push({ icon: '🧹', label: t('nav.supplies'), tab: 'dept-supplies' });
     if (active.key === 'ecodem' && childCheckinAvailable) items.push({ icon: '🧒', label: t('childCheckin.title'), tab: 'child-checkin' });
     if (HEADCOUNT_DEPARTMENT_KEYS.includes(active.key)) items.push({ icon: '🔢', label: t('nav.headcountTally'), tab: 'headcount-tally' });
@@ -1349,8 +1362,9 @@ function canSeePastoralDashboardClient() {
 }
 
 function updateMemberActionsUI() {
-  const hasAccess = getMyDepartments().length > 0;
-  inboxBtn.classList.toggle('hidden', !hasAccess);
+  // Messages is for every signed-in member now (private chats and
+  // groups, sql/175), not only people in a department.
+  inboxBtn.classList.toggle('hidden', false);
   // Unlike Messages, Notifications never needed department access — it
   // only ever depended on not being mid-View-As (matches the option's
   // old condition in updateSidebarToolsSelect()).
@@ -1623,8 +1637,15 @@ async function refreshInboxBadge() {
     return;
   }
 
-  const { count } = await getEffectiveSupabase()
-    .from('direct_messages').select('id', { count: 'exact', head: true }).eq('recipient_id', inboxUserId).is('read_at', null);
+  let count = 0;
+  if (isViewingAs()) {
+    ({ count } = await getEffectiveSupabase()
+      .from('direct_messages').select('id', { count: 'exact', head: true }).eq('recipient_id', inboxUserId).is('read_at', null));
+  } else {
+    // Unread private + group messages + pending message requests (sql/175).
+    const { data } = await supabase.rpc('my_unread_chat_count');
+    count = data || 0;
+  }
 
   inboxBadgeEl.textContent = count > 9 ? '9+' : String(count || 0);
   inboxBadgeEl.classList.toggle('hidden', !count);
@@ -1665,12 +1686,33 @@ async function refreshAppBadgeTotal() {
   setAppBadgeCount(inboxCount + notificationsCount);
 }
 
-inboxBtn.addEventListener('click', () => {
+// The old Messages window: still used while "View as" is on (read-only
+// look at someone else's inbox) and, for leaders, to message a whole
+// department at once.
+function openLegacyInbox() {
   const inboxUserId = getViewAsTarget()?.id || currentUserId;
   const modal = createInboxModal({ supabase: getEffectiveSupabase(), currentUserId: inboxUserId, onRead: refreshInboxBadge });
   modal.open();
+}
+
+// Messages (js/components/chatHub.js, sql/175): private chats, message
+// requests, private groups, announcements. target: null | 'requests' |
+// { type: 'dm' | 'group', id }.
+function openChat(target = null) {
+  if (!currentUserId) return;
+  if (isViewingAs()) { openLegacyInbox(); return; }
+  const isLeader = getMyDepartments().some((d) => d.role === 'admin' || d.role === 'secretary') || hasGlobalReach();
+  const hub = createChatHub({
+    supabase,
+    currentUserId,
+    onChange: refreshInboxBadge,
+    openLegacyInbox: isLeader ? openLegacyInbox : null,
+  });
+  hub.open(target);
   closeSidebar();
-});
+}
+
+inboxBtn.addEventListener('click', () => openChat());
 
 helpBtn.addEventListener('click', () => {
   const modal = createAssistantModal({ supabase: getEffectiveSupabase(), currentUserId });
@@ -2121,6 +2163,16 @@ async function showApp(session, { isFreshSignIn = false } = {}) {
   refreshNotificationsBadge();
   checkSpecialProgramPopup(supabase);
   initLiveBanner();
+  // Pop-up for new notifications while the app is open, and the offer
+  // to turn on phone notifications (js/components/notificationAlerts.js).
+  initNotificationAlerts({
+    supabase,
+    userId: currentUserId,
+    onNew: refreshNotificationsBadge,
+    onOpen: openNotificationsList,
+    onMessage: refreshInboxBadge,
+    onOpenChat: openChat,
+  });
 }
 
 // Shown right after a genuine sign-in (not a page reload restoring an
@@ -2324,6 +2376,7 @@ async function showSplashThenApp(session) {
 function showAuth() {
   clearOfflineData();
   currentUserId = null;
+  stopNotificationAlerts();
   isRecovering = false;
   stopViewAs();
   passwordRecoveryEl.classList.add('hidden');

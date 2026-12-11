@@ -27,6 +27,7 @@
 // event" mechanism. One date, one thing on it -- enforced in the
 // database, not just this UI.
 import { confirmDialog } from './confirmDialog.js';
+import { markSeen, attachSeenBy } from './seenBy.js';
 import { fetchUpcomingChurchEvents } from './upcomingChurchEvents.js';
 import { renderChurchCalendarGrid } from './churchCalendarGrid.js';
 import { t, departmentLabel } from '../i18n.js';
@@ -326,6 +327,11 @@ export function renderChurchProgramBoard(container, { supabase, canAdminister, c
     for (const item of items) {
       listEl.appendChild(item.kind === 'program' ? await buildProgramCard(item) : buildDepartmentCard(item));
     }
+    // "Seen by" (sql/174)
+    const programItems = items.filter((i) => i.kind === 'program' && i.id);
+    markSeen(supabase, 'program', programItems.map((i) => i.id));
+    attachSeenBy(supabase, 'program', [...listEl.querySelectorAll('[data-program-id]')]
+      .map((el) => ({ id: el.dataset.programId, el: el.querySelector('[data-meta]') })));
   }
 
   async function buildProgramCard(item) {
@@ -337,6 +343,7 @@ export function renderChurchProgramBoard(container, { supabase, canAdminister, c
 
     const card = document.createElement('div');
     card.className = 'border border-slate-200 rounded-lg p-3';
+    if (item.id) card.dataset.programId = item.id;
     card.innerHTML = `
       <div class="flex items-start justify-between gap-3">
         <div>
@@ -345,6 +352,7 @@ export function renderChurchProgramBoard(container, { supabase, canAdminister, c
             ${item.isSpecial ? `<span class="ml-2 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">${t('churchProgram.specialBadge')}</span>` : ''}
           </div>
           <div class="text-sm text-slate-500">${item.dates.map(escapeHtml).join(', ')}</div>
+          <div data-meta class="mt-1"></div>
         </div>
         ${canAdminister ? `
           <div class="flex gap-3 shrink-0">
