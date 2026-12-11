@@ -59,20 +59,16 @@ function json(body, status = 200) {
   });
 }
 
-// VAPID keys: the function secrets VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY
-// when set, otherwise the Vault secrets vapid_public_key/vapid_private_key
-// (sql/172, readable only with the service role).
+// VAPID keys: the Vault secrets vapid_public_key/vapid_private_key (saas
+// 177, the keys the app subscribes with), read with the service role.
+// Function secrets only as a fallback, since an older pair may be set there.
 let vapidCache = null;
 async function getVapid(admin) {
   if (vapidCache) return vapidCache;
-  let pub = Deno.env.get('VAPID_PUBLIC_KEY');
-  let priv = Deno.env.get('VAPID_PRIVATE_KEY');
-  if (!pub || !priv) {
-    const { data } = await admin.rpc('get_vapid_keys');
-    const row = Array.isArray(data) ? data[0] : data;
-    pub = pub || row?.public_key;
-    priv = priv || row?.private_key;
-  }
+  const { data } = await admin.rpc('get_vapid_keys');
+  const row = Array.isArray(data) ? data[0] : data;
+  const pub = row?.public_key || Deno.env.get('VAPID_PUBLIC_KEY');
+  const priv = row?.private_key || Deno.env.get('VAPID_PRIVATE_KEY');
   vapidCache = pub && priv ? { pub, priv } : null;
   return vapidCache;
 }

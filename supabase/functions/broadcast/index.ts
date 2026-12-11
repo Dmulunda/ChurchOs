@@ -16,8 +16,9 @@
 // own church (this client uses the service role, which bypasses RLS).
 //
 // Deploy: `supabase functions deploy broadcast`.
-// Secrets (existing): RESEND_API_KEY, BOOKING_EMAIL_FROM, VAPID_PUBLIC_KEY,
-// VAPID_PRIVATE_KEY. Optional, COST MONEY per message -- leave unset until
+// Secrets (existing): RESEND_API_KEY, BOOKING_EMAIL_FROM. Push keys come from
+// the Vault (get_vapid_keys(), sql/saas_platform/177), same as send-push.
+// Optional, COST MONEY per message -- leave unset until
 // you decide: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_SMS_FROM
 // (an SMS-capable Twilio number, E.164) and/or TWILIO_WHATSAPP_FROM
 // (a WhatsApp-enabled Twilio sender, E.164). DEFAULT_PHONE_COUNTRY_CODE
@@ -41,11 +42,28 @@ function escapeHtml(str) {
   return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// Push (VAPID) keys: the Vault secrets read through get_vapid_keys(), the
+// same keys send-push and the app use. Function secrets only as a fallback.
+let vapidCache = null;
+async function getVapid(admin) {
+  if (vapidCache) return vapidCache;
+  let pub = null; let priv = null;
+  if (admin) {
+    const { data } = await admin.rpc('get_vapid_keys');
+    const row = Array.isArray(data) ? data[0] : data;
+    pub = row?.public_key; priv = row?.private_key;
+  }
+  pub = pub || Deno.env.get('VAPID_PUBLIC_KEY');
+  priv = priv || Deno.env.get('VAPID_PRIVATE_KEY');
+  vapidCache = pub && priv ? { pub, priv } : null;
+  return vapidCache;
+}
+
 function capabilities() {
   const twilioBase = !!(Deno.env.get('TWILIO_ACCOUNT_SID') && Deno.env.get('TWILIO_AUTH_TOKEN'));
   return {
     in_app: true,
-    push: !!(Deno.env.get('VAPID_PUBLIC_KEY') && Deno.env.get('VAPID_PRIVATE_KEY')),
+    push: !!vapidCache,
     email: !!Deno.env.get('RESEND_API_KEY'),
     sms: twilioBase && !!Deno.env.get('TWILIO_SMS_FROM'),
     whatsapp: twilioBase && !!Deno.env.get('TWILIO_WHATSAPP_FROM'),
@@ -69,16 +87,19 @@ function toE164(raw) {
 
 async function sendPush(admin, userIds, title, body) {
   const { data: subs } = await admin.from('push_subscriptions').select('id, endpoint, p256dh, auth').in('user_id', userIds);
-  webpush.setVapidDetails('mailto:admin@eglisevpd.com', Deno.env.get('VAPID_PUBLIC_KEY'), Deno.env.get('VAPID_PRIVATE_KEY'));
+  const vapid = await getVapid(admin);
+  if (!vapid) return { sent: 0, failed: userIds.length };
+  webpush.setVapidDetails('mailto:support@churchonpoint.com', vapid.pub, vapid.priv);
   const payload = JSON.stringify({ title, body, url: './' });
   let sent = 0; let failed = 0; const stale = [];
   for (const sub of subs ?? []) {
     try {
-      await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload);
+      await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { urgency: 'high', TTL: 86400 });
       sent++;
     } catch (err) {
       failed++;
-      if (err?.statusCode === 404 || err?.statusCode === 410) stale.push(sub.id);
+      // 403: made with an older push key; the phone re-subscribes on next visit.
+      if (err?.statusCode === 404 || err?.statusCode === 410 || err?.statusCode === 403) stale.push(sub.id);
     }
   }
   if (stale.length) await admin.from('push_subscriptions').delete().in('id', stale);
@@ -145,6 +166,7 @@ Deno.serve(async (req) => {
     const hasChurchReach = GLOBAL_REACH_ROLES.includes(me.global_role) || !!me.can_post_global_announcements;
 
     const req2 = await req.json();
+    await getVapid(admin);
     const caps = capabilities();
     if (req2.action === 'capabilities') {
       const { data: leads } = await admin.from('department_memberships')
