@@ -17,7 +17,15 @@
         try { return decodeURIComponent(p).toLowerCase(); } catch (e) { return ''; }
       });
       var ok = function (p) { return /^[a-z0-9-]{1,80}$/.test(p); };
-      if (parts.length >= 1 && parts.length <= 2 && parts.every(ok)) {
+      // On a church's own web address (saas sql/183) the host is the
+      // church, so /<page> is one of its pages.
+      var h = location.hostname.toLowerCase();
+      var ownDomain = h && !/(^|\.)(churchonpoint\.com|github\.io)$|^(localhost|127\.0\.0\.1|\[::1\])$|^[\d.]+$/.test(h);
+      if (ownDomain) {
+        if (parts.length === 1 && ok(parts[0])) { location.replace('/welcome.html?page=' + encodeURIComponent(parts[0])); return; }
+        if (parts.length === 0) { location.replace('/welcome.html'); return; }
+      }
+      if (!ownDomain && parts.length >= 1 && parts.length <= 2 && parts.every(ok)) {
         var url = '/welcome.html?church=' + encodeURIComponent(parts[0]);
         if (parts[1]) url += '&page=' + encodeURIComponent(parts[1]);
         location.replace(url);

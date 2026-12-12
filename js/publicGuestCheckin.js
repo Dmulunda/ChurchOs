@@ -23,6 +23,7 @@
 // i18n keys so a guest filling this in themselves sees the identical
 // wording a staff member would have asked them in person.
 import { supabase } from './supabaseClient.js';
+import { publicChurchSlug } from './churchContext.js';
 import { loadLabelOverrides, applyStaticTranslations, t } from './i18n.js';
 
 const SERVICE_TYPES = ['sunday_service', 'midweek_service', 'special_service'];
@@ -47,7 +48,7 @@ async function main() {
   const container = document.querySelector('#guest-checkin-content');
   const params = new URLSearchParams(window.location.search);
   const linkDate = params.get('d');
-  const tenantSlug = params.get('church');
+  const tenantSlug = await publicChurchSlug(supabase);
 
   if (!linkDate) {
     container.innerHTML = `<p class="text-rose-600 bg-white rounded-xl shadow p-4 sm:p-6">${t('events.invalidLink')}</p>`;

@@ -1,5 +1,6 @@
 // live-status: is a church's YouTube channel streaming right now?
-// The church comes from body.church (its slug) or, for a signed-in
+// The church comes from body.church (its slug), body.domain (its own
+// web address, saas sql/183) or, for a signed-in
 // caller with no slug, the caller's own church.
 //
 // Reads the YouTube link saved in tenants.youtube_url (Settings ->

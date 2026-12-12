@@ -10,6 +10,7 @@
 // get_public_event_for_registration()'s own auth.uid()-or-slug logic,
 // sql/saas_platform/79_events.sql).
 import { supabase } from './supabaseClient.js';
+import { publicChurchSlug } from './churchContext.js';
 import { loadLabelOverrides, applyStaticTranslations, t, appLocale, formatMoney } from './i18n.js';
 
 async function main() {
@@ -21,7 +22,7 @@ async function main() {
   const container = document.querySelector('#event-content');
   const params = new URLSearchParams(window.location.search);
   const eventId = params.get('event');
-  const tenantSlug = params.get('church');
+  const tenantSlug = await publicChurchSlug(supabase);
 
   if (!eventId) {
     container.innerHTML = `<p class="text-rose-600 bg-white rounded-xl shadow p-4 sm:p-6">${t('events.invalidLink')}</p>`;

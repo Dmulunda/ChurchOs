@@ -11,6 +11,7 @@
 // Interac e-Transfer and mobile money are shown as instructions only.
 // See sql/saas_platform/144_online_giving.sql.
 import { supabase } from './supabaseClient.js';
+import { publicChurchSlug } from './churchContext.js';
 import { loadLabelOverrides, applyStaticTranslations, t, formatMoney } from './i18n.js';
 
 const COP_LOGO = 'img/church-on-point-icon.png';
@@ -29,7 +30,7 @@ async function main() {
 
   const container = document.querySelector('#public-giving-content');
   const params = new URLSearchParams(window.location.search);
-  const slug = params.get('church');
+  const slug = await publicChurchSlug(supabase);
   if (!slug) {
     container.innerHTML = `<p class="bg-white rounded-xl shadow p-4 sm:p-6 text-slate-600">${t('giving.noChurch')}</p>`;
     return;

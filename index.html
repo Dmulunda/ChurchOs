@@ -2,6 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <script>
+    // A church's own web address (saas sql/183) opens on its church
+    // website, not on the ChurchOnPoint home page. Same host rule as
+    // js/churchContext.js churchDomain().
+    (function () {
+      var h = location.hostname.toLowerCase();
+      if (h && !/(^|\.)(churchonpoint\.com|github\.io)$|^(localhost|127\.0\.0\.1|\[::1\])$|^[\d.]+$/.test(h)) {
+        location.replace('/welcome.html' + location.hash);
+      }
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ChurchOnPoint — Church Management Software</title>
   <meta name="description" content="ChurchOnPoint by AliviaTech: scheduling, members, services, finances, live stream and a public page for every church — in English and French, on computer and phone." />

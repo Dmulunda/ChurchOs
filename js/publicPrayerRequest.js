@@ -14,6 +14,7 @@
 // client-side toggle here is purely about which fields are SHOWN, not
 // the actual privacy boundary.
 import { supabase } from './supabaseClient.js';
+import { publicChurchSlug } from './churchContext.js';
 import { loadLabelOverrides, applyStaticTranslations, t } from './i18n.js';
 
 const MAX_LENGTH = 2000;
@@ -28,7 +29,7 @@ async function main() {
 
   const container = document.querySelector('#public-prayer-content');
   const params = new URLSearchParams(window.location.search);
-  const tenantSlug = params.get('church');
+  const tenantSlug = await publicChurchSlug(supabase);
 
   renderHeader(tenantSlug);
   renderForm(container, { tenantSlug });

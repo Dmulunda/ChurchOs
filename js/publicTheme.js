@@ -8,7 +8,7 @@
 // or member app); when the page was opened directly (QR code, shared
 // link) it goes to the welcome page.
 import { supabase } from './supabaseClient.js';
-import { churchSlug, installChurchLinks } from './churchContext.js';
+import { publicChurchSlug, installChurchLinks } from './churchContext.js';
 
 const NAVY = '#0B1F3A';
 const lang = (() => {
@@ -80,12 +80,11 @@ function apply() {
   document.body.prepend(bar);
   installChurchLinks();
   // The church's own logo and name in the bar (ChurchOnPoint icon until loaded).
-  const slug = churchSlug();
-  supabase.rpc('get_public_church_info', { p_tenant_slug: slug }).then(({ data }) => {
+  publicChurchSlug(supabase).then((slug) => supabase.rpc('get_public_church_info', { p_tenant_slug: slug }).then(({ data }) => {
     const img = bar.querySelector('[data-church-logo]');
     if (data?.logo_url && img) img.src = data.logo_url;
     if (data?.name && img) img.alt = data.name;
-  }, () => {});
+  })).catch(() => {});
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);

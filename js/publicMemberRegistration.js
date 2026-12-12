@@ -9,6 +9,7 @@
 // sandbox2 is multi-tenant -- the link carries ?church=<tenant-slug>,
 // same convention js/publicPrayerRequest.js already uses.
 import { supabase } from './supabaseClient.js';
+import { publicChurchSlug } from './churchContext.js';
 import { loadLabelOverrides, applyStaticTranslations, t } from './i18n.js';
 import { AGE_GROUPS, MARITAL_STATUSES, SKILLS, renderMemberFormFields, readMemberFormFields } from './components/memberRegistrationFields.js';
 
@@ -22,7 +23,7 @@ async function main() {
 
   const container = document.querySelector('#register-content');
   const params = new URLSearchParams(window.location.search);
-  const tenantSlug = params.get('church');
+  const tenantSlug = await publicChurchSlug(supabase);
 
   renderHeader(tenantSlug);
   renderForm(container, { tenantSlug });

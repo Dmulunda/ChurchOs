@@ -1,6 +1,7 @@
 // public-portal: everything a church's guest welcome page
 // (welcome.html?church=<slug>) shows, in one call, for visitors who are
-// not signed in. The church comes from body.church (its slug); a
+// not signed in. The church comes from body.church (its slug) or
+// body.domain (its own web address, saas sql/183); a
 // signed-in caller with no slug gets their own church.
 //
 // Privacy: this function runs with the service role, so it returns ONLY
@@ -92,6 +93,7 @@ Deno.serve(async (req) => {
     church: {
       name: tenant.name,
       slug: tenant.slug,
+      custom_domain: tenant.custom_domain || null,
       logo_url: branding.data?.logo_url || null,
       address: branding.data?.address || null,
       email: branding.data?.email || null,

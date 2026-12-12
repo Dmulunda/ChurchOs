@@ -14,6 +14,8 @@ const BUCKET = 'tenant-logos';
 const MAX_BYTES = 2 * 1024 * 1024;
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp'];
 
+// DNS target a church points its www record at (cloudflare/church-domains/).
+const CUSTOM_DOMAIN_TARGET = 'sites.churchonpoint.com';
 const SOCIAL_FIELDS = ['website_url', 'facebook_url', 'youtube_url', 'instagram_url', 'tiktok_url', 'whatsapp_url'];
 const SOCIAL_PLACEHOLDERS = {
   website_url: 'https://www.…',
@@ -47,7 +49,7 @@ export function createTenantLogoModal({ supabase, tenantId, userId, onSaved, onE
   async function load() {
     bodyEl.innerHTML = `<p class="text-sm text-slate-500">${t('common.loading')}</p>`;
     const [{ data, error }] = await Promise.all([
-      supabase.from('tenants').select('name, slug, logo_url, address, email, phone, denomination_id, website_url, facebook_url, youtube_url, instagram_url, tiktok_url, whatsapp_url, live_schedule, live_timezone').eq('id', tenantId).single(),
+      supabase.from('tenants').select('name, slug, logo_url, address, email, phone, denomination_id, website_url, facebook_url, youtube_url, instagram_url, tiktok_url, whatsapp_url, live_schedule, live_timezone, custom_domain').eq('id', tenantId).single(),
       loadMyDenominationInfo(userId),
     ]);
     if (error) {
@@ -133,7 +135,23 @@ export function createTenantLogoModal({ supabase, tenantId, userId, onSaved, onE
         <button type="button" data-action="copy-public-link" class="px-3 py-2 rounded-lg border border-slate-300 text-sm">${t('logo.copyLink')}</button>
       </div>
       <p class="text-xs text-slate-400 mb-2">${t('logo.websitePagesHint')}</p>
-      <button type="button" data-action="site-pages" class="h-11 px-4 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100 mb-2">${t('logo.websitePages')}</button>` : ''}
+      <button type="button" data-action="site-pages" class="h-11 px-4 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100 mb-2">${t('logo.websitePages')}</button>
+      <h3 class="text-sm font-semibold text-slate-700 mt-4 mb-1">${t('logo.domainTitle')}</h3>
+      <p class="text-xs text-slate-400 mb-2">${t('logo.domainHint')}</p>
+      <div class="flex items-center gap-2 mb-2">
+        <input type="text" data-el="custom-domain" inputmode="url" autocomplete="off" spellcheck="false" class="flex-1 min-w-0 border border-slate-300 rounded-lg px-3 py-2 text-sm" placeholder="www.yourchurch.org" value="${escapeAttr(links.custom_domain ? `www.${links.custom_domain}` : '')}" />
+        <button type="button" data-action="save-domain" class="h-10 px-4 rounded-lg bg-slate-700 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-50">${t('logo.domainSave')}</button>
+      </div>
+      <div data-el="domain-steps" class="${links.custom_domain ? '' : 'hidden '}rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 mb-2">
+        <p class="mb-2">${t('logo.domainSteps')}</p>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-mono text-slate-800">
+          <dt class="text-slate-500">${t('logo.domainType')}</dt><dd>CNAME</dd>
+          <dt class="text-slate-500">${t('logo.domainName')}</dt><dd>www</dd>
+          <dt class="text-slate-500">${t('logo.domainValue')}</dt><dd>${CUSTOM_DOMAIN_TARGET}</dd>
+        </dl>
+        <p class="mt-2">${t('logo.domainApex')}</p>
+      </div>
+      <p data-el="domain-status" class="text-sm mb-2"></p>` : ''}
       <h3 class="text-sm font-semibold text-slate-700 mt-4 mb-1">${t('logo.socialTitle')}</h3>
       <p class="text-xs text-slate-400 mb-2">${t('logo.socialHint')}</p>
       ${SOCIAL_FIELDS.map((f) => `
@@ -168,6 +186,9 @@ export function createTenantLogoModal({ supabase, tenantId, userId, onSaved, onE
       const input = contactSection.querySelector('[data-el="public-link"]');
       navigator.clipboard?.writeText(input.value).then(() => { e.target.textContent = t('logo.copied'); }, () => { input.select(); });
     });
+    const domainBtn = contactSection.querySelector('[data-action="save-domain"]');
+    domainBtn?.addEventListener('click', () => saveCustomDomain(contactSection, domainBtn));
+    if (links.custom_domain) checkCustomDomain(contactSection);
     const liveTimesEl = contactSection.querySelector('[data-el="live-times"]');
     const addLiveTimeRow = (slot = { day: 0, time: '10:30' }) => {
       const row = document.createElement('div');
@@ -343,6 +364,52 @@ export function createTenantLogoModal({ supabase, tenantId, userId, onSaved, onE
     statusEl.className = 'text-sm text-emerald-600 mb-2';
     statusEl.textContent = t('extensions.grantSucceeded', { name: member.full_name });
     emailInput.value = '';
+  }
+
+  // The church's own web address (saas sql/183), saved and connected on
+  // ChurchOnPoint's Cloudflare by the church-domain function, which also
+  // says whether it is live yet. Stored without "www.".
+  async function saveCustomDomain(section, button) {
+    const input = section.querySelector('[data-el="custom-domain"]');
+    const statusEl = section.querySelector('[data-el="domain-status"]');
+    const value = input.value.trim();
+    button.disabled = true;
+    statusEl.className = 'text-sm mb-2 text-slate-500';
+    statusEl.textContent = t('common.saving');
+    const { data, error } = await supabase.functions.invoke('church-domain', { body: { action: 'set', domain: value } });
+    button.disabled = false;
+    if (error || !data || data.error) {
+      let code = data?.error;
+      try { code = code || (await error?.context?.json())?.error; } catch { /* no body */ }
+      statusEl.className = 'text-sm mb-2 text-rose-600';
+      statusEl.textContent = code === 'taken' ? t('logo.domainTaken')
+        : code === 'reserved' ? t('logo.domainReserved')
+        : code === 'invalid' ? t('logo.domainInvalid')
+        : t('logo.domainFailed', { message: error?.message || code || '' });
+      return;
+    }
+    input.value = data.hostname || '';
+    section.querySelector('[data-el="domain-steps"]').classList.toggle('hidden', !data.hostname);
+    showDomainStatus(statusEl, data);
+  }
+
+  async function checkCustomDomain(section) {
+    const statusEl = section.querySelector('[data-el="domain-status"]');
+    if (!statusEl) return;
+    const { data, error } = await supabase.functions.invoke('church-domain', { body: { action: 'status' } });
+    showDomainStatus(statusEl, error ? { status: 'not_configured' } : data);
+  }
+
+  function showDomainStatus(statusEl, data) {
+    const map = {
+      active: ['text-emerald-700', 'logo.domainLive'],
+      pending: ['text-amber-700', 'logo.domainPending'],
+      not_configured: ['text-slate-600', 'logo.domainSaved'],
+      none: ['text-emerald-700', 'logo.domainRemoved'],
+    };
+    const [cls, key] = map[data?.status] || ['text-rose-600', 'logo.domainProblem'];
+    statusEl.className = `text-sm mb-2 ${cls}`;
+    statusEl.textContent = t(key, { domain: data?.hostname || '' });
   }
 
   async function saveName(nameInput, statusEl, button) {

@@ -11,6 +11,7 @@
 // they mean, so the link must carry ?church=<tenant-slug> (see
 // pastorMeetingsPage.js's Settings tab, which generates this link).
 import { supabase } from './supabaseClient.js';
+import { publicChurchSlug } from './churchContext.js';
 import { loadLabelOverrides, applyStaticTranslations, t } from './i18n.js';
 import { renderPastorBookingCalendar } from './components/pastorBookingCalendar.js';
 
@@ -26,7 +27,7 @@ async function main() {
   applyStaticTranslations();
 
   const container = document.querySelector('#booking-content');
-  const tenantSlug = new URLSearchParams(window.location.search).get('church');
+  const tenantSlug = await publicChurchSlug(supabase);
   if (!tenantSlug) {
     container.innerHTML = `<p class="text-rose-600 bg-white rounded-xl shadow p-4 sm:p-6">${t('pastorBooking.invalidLink')}</p>`;
     return;

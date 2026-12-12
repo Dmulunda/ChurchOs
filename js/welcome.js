@@ -12,7 +12,7 @@
 // one of them (also reached as www.churchonpoint.com/<slug>/<page>
 // through 404.html).
 import { supabase } from './supabaseClient.js';
-import { churchBody, installChurchLinks } from './churchContext.js';
+import { churchBody, installChurchLinks, rememberDomainChurch } from './churchContext.js';
 import { fetchLiveStatus } from './liveStatus.js';
 import { serviceState, formatServiceTime, slotFor, placeLabel } from './liveSchedule.js';
 import { clipPageUrl } from './utils/videoClip.js';
@@ -530,7 +530,7 @@ async function main() {
   installChurchLinks();
   render();
   const portal = supabase.functions.invoke('public-portal', { body: { ...churchBody(), ...(PAGE_SLUG ? { page: PAGE_SLUG } : {}) } })
-    .then(({ data: result, error }) => { if (!error && result) { data = result; if (result.church?.name) document.title = result.church.name; } })
+    .then(({ data: result, error }) => { if (!error && result) { data = result; rememberDomainChurch(result.church?.slug); if (result.church?.name) document.title = result.church.name; } })
     .catch(() => {});
   await Promise.all([portal, checkLive()]);
   loading = false;
