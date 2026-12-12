@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChurchOnPoint</title>
+  <meta name="robots" content="noindex" />
+  <link rel="icon" type="image/png" href="/img/church-on-point-icon.png" />
+  <script>
+    // Short church website addresses: www.churchonpoint.com/<church> and
+    // www.churchonpoint.com/<church>/<page> have no file of their own, so
+    // GitHub Pages serves this page; it sends the visitor on to the
+    // church's public page (welcome.html?church=...&page=..., saas
+    // sql/182). Anything else gets a plain "page not found".
+    (function () {
+      var parts = location.pathname.split('/').filter(Boolean).map(function (p) {
+        try { return decodeURIComponent(p).toLowerCase(); } catch (e) { return ''; }
+      });
+      var ok = function (p) { return /^[a-z0-9-]{1,80}$/.test(p); };
+      if (parts.length >= 1 && parts.length <= 2 && parts.every(ok)) {
+        var url = '/welcome.html?church=' + encodeURIComponent(parts[0]);
+        if (parts[1]) url += '&page=' + encodeURIComponent(parts[1]);
+        location.replace(url);
+      }
+    })();
+  </script>
+  <style>
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; background: #F6F4EF; color: #1B2433; }
+    main { max-width: 480px; margin: 0 auto; padding: 64px 24px; text-align: center; }
+    h1 { font-family: Fraunces, Georgia, serif; color: #0B1F3A; font-size: 28px; margin: 0 0 12px; }
+    p { margin: 0 0 24px; color: #5B6475; }
+    a { display: inline-block; background: #0B1F3A; color: #fff; text-decoration: none; padding: 12px 20px; border-radius: 12px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Page introuvable · Page not found</h1>
+    <p>Cette adresse n'existe pas. · This address does not exist.</p>
+    <a href="/">ChurchOnPoint</a>
+  </main>
+</body>
+</html>

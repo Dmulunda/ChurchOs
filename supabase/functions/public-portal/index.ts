@@ -13,6 +13,9 @@
 //   * the 12 most recent sermons (not archived), with short-lived signed
 //     links for audio and notes, and the sermon's start/end inside the
 //     video (sql/166) so a full livestream link plays only the sermon
+//   * the church's published website pages (saas sql/182): the menu
+//     (slug, title, cover) always, and the full text of body.page when
+//     the visitor opened one. Drafts are never returned.
 // Called with the anon key (verify_jwt stays on).
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { resolveTenant } from '../_shared/resolveTenant.ts';
@@ -39,7 +42,8 @@ Deno.serve(async (req) => {
   const until = new Date(now.getTime() + 56 * 86400000);
 
   const branding = { data: tenant };
-  const [dates, events, sermons] = await Promise.all([
+  const pageSlug = typeof body0?.page === 'string' && /^[a-z0-9-]{1,50}$/.test(body0.page) ? body0.page : null;
+  const [dates, events, sermons, pages, page] = await Promise.all([
     admin.from('church_program_dates')
       .select('date, program:church_programs!program_id ( title, description, is_special, flyer_storage_path )')
       .eq('tenant_id', tid).gte('date', ymd(now)).lte('date', ymd(until)).order('date').limit(60),
@@ -51,6 +55,13 @@ Deno.serve(async (req) => {
     admin.from('sermons')
       .select('title, preacher, preached_on, series, scripture, language, summary, video_url, video_start_seconds, video_end_seconds, audio_path, notes_path')
       .eq('tenant_id', tid).is('archived_at', null).order('preached_on', { ascending: false }).limit(12),
+    admin.from('church_site_pages')
+      .select('slug, title, cover_url')
+      .eq('tenant_id', tid).eq('published', true).order('sort_order').order('title').limit(30),
+    pageSlug
+      ? admin.from('church_site_pages').select('slug, title, body, cover_url, updated_at')
+        .eq('tenant_id', tid).eq('published', true).eq('slug', pageSlug).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
 
   const sign = async (bucket: string, path: string | null) => {
@@ -95,6 +106,9 @@ Deno.serve(async (req) => {
       start_at: e.start_at, end_at: e.end_at, price_cents: e.price_cents,
     })),
     sermons: sermonList,
+    pages: pages.data || [],
+    page: page.data || null,
+    page_not_found: Boolean(pageSlug) && !page.data,
   };
   return new Response(JSON.stringify(body), {
     headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },

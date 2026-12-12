@@ -6,11 +6,17 @@
 // Layout follows the approved redesign: live countdown in the hero, two
 // main actions, a 2x2 help grid, "this week" cards, latest sermon,
 // events, find us, and a bottom bar (Live, Give, Prayer).
+// Website pages (saas sql/182): the church's own published pages (About
+// us, Youth, Missions, ...) appear in a header menu and as "Discover"
+// cards on the Home page; welcome.html?church=<slug>&page=<page> shows
+// one of them (also reached as www.churchonpoint.com/<slug>/<page>
+// through 404.html).
 import { supabase } from './supabaseClient.js';
 import { churchBody, installChurchLinks } from './churchContext.js';
 import { fetchLiveStatus } from './liveStatus.js';
 import { serviceState, formatServiceTime, slotFor, placeLabel } from './liveSchedule.js';
 import { clipPageUrl } from './utils/videoClip.js';
+import { renderRichText } from './utils/richText.js';
 
 const LANG_KEY = 'choir-hub-lang';
 const NAVY = '#0B1F3A';
@@ -40,6 +46,8 @@ const TEXT = {
     privacy: 'This page never shows information about our members.',
     navLive: 'Live', navGive: 'Give', navPrayer: 'Prayer',
     error: 'Could not load the latest information. Please try again later.',
+    menu: 'Menu', home: 'Home', discover: 'Discover', backHome: 'Back to home',
+    pageMissing: 'This page is not available.',
   },
   fr: {
     kicker: '', title: 'Bienvenue à la maison.',
@@ -63,6 +71,8 @@ const TEXT = {
     privacy: "Cette page n'affiche jamais d'information sur nos membres.",
     navLive: 'Direct', navGive: 'Don', navPrayer: 'Prière',
     error: 'Impossible de charger les dernières informations. Réessayez plus tard.',
+    menu: 'Menu', home: 'Accueil', discover: 'Découvrir', backHome: "Retour à l'accueil",
+    pageMissing: "Cette page n'est pas disponible.",
   },
 };
 
@@ -108,6 +118,12 @@ let liveState = null;
 let showAllProgram = false;
 let showAllSermons = false;
 let tick = null;
+let menuOpen = false;
+const PAGE_SLUG = (() => {
+  const p = (new URLSearchParams(location.search).get('page') || '').toLowerCase();
+  return /^[a-z0-9-]{1,50}$/.test(p) ? p : null;
+})();
+const pageHref = (slug) => `welcome.html?page=${encodeURIComponent(slug)}`;
 
 // ---------- pieces ----------
 function header(church) {
@@ -117,10 +133,53 @@ function header(church) {
       <img src="${attr(logo)}" alt="${attr(church?.name || '')}" class="h-[34px] block" onerror="this.src='img/church-on-point-icon.png'">
     </a>
     <div class="flex items-center gap-2">
+      ${(data?.pages || []).length ? `<button type="button" data-action="menu" aria-expanded="${menuOpen}" aria-controls="site-menu" class="h-11 px-3.5 rounded-full border border-white/35 text-white text-[13px] font-semibold flex items-center gap-1.5"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>${esc(tx('menu'))}</button>` : ''}
       <button type="button" data-action="lang" class="h-11 min-w-[44px] px-3 rounded-full border border-white/35 text-white text-[13px] font-semibold">${esc(tx('langSwitch'))}</button>
       <a href="app.html?signin=1" class="h-11 px-3.5 rounded-full bg-white/10 text-white text-[13px] font-semibold flex items-center">${esc(tx('signIn'))}</a>
     </div>
-  </header>`;
+  </header>${siteMenu()}`;
+}
+
+function siteMenu() {
+  const pages = data?.pages || [];
+  if (!pages.length || !menuOpen) return '';
+  const item = (href, label, current) => `<a href="${attr(href)}" class="px-5 h-12 flex items-center text-[15px] font-semibold border-b border-white/10 ${current ? 'text-[#E0B654]' : 'text-white'}" ${current ? 'aria-current="page"' : ''}>${esc(label)}</a>`;
+  return `<nav id="site-menu" aria-label="${attr(tx('menu'))}" style="background:${NAVY}" class="border-t border-white/15">
+    ${item('welcome.html', tx('home'), !PAGE_SLUG)}
+    ${pages.map((p) => item(pageHref(p.slug), p.title, p.slug === PAGE_SLUG)).join('')}
+  </nav>`;
+}
+
+function discoverSection() {
+  const pages = data?.pages || [];
+  if (!pages.length) return '';
+  return `<section class="px-5 pt-7 flex flex-col gap-3">
+    ${sectionTitle(tx('discover'))}
+    <div class="grid grid-cols-2 gap-2.5">
+      ${pages.map((p) => `<a href="${attr(pageHref(p.slug))}" class="relative rounded-2xl overflow-hidden flex items-end min-h-[112px]" style="background:${NAVY}">
+        ${p.cover_url ? `<img src="${attr(p.cover_url)}" alt="" loading="lazy" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()"><span class="absolute inset-0" style="background:linear-gradient(to top, rgba(11,31,58,.85), rgba(11,31,58,.15))"></span>` : ''}
+        <span class="relative p-3.5 text-white font-bold text-[15px] leading-snug">${esc(p.title)}</span>
+      </a>`).join('')}
+    </div>
+  </section>`;
+}
+
+function pageView() {
+  const page = data?.page;
+  if (!page) {
+    return `<section class="px-5 pt-8 pb-4 flex flex-col gap-4">
+      <p class="m-0 text-[15px] text-[#5B6475]">${esc(data ? tx('pageMissing') : (loading ? '…' : tx('error')))}</p>
+      <a href="welcome.html" class="self-start h-11 px-4 rounded-xl text-white text-sm font-semibold flex items-center" style="background:${NAVY}">${esc(tx('backHome'))}</a>
+    </section>`;
+  }
+  return `<article>
+    ${page.cover_url ? `<img src="${attr(page.cover_url)}" alt="" class="w-full block object-cover" style="aspect-ratio:16/9" onerror="this.remove()">` : ''}
+    <div class="px-5 pt-6 flex flex-col gap-4">
+      <a href="welcome.html" class="self-start text-sm font-semibold underline" style="color:${NAVY}">← ${esc(tx('backHome'))}</a>
+      <h1 class="m-0 text-[32px] leading-[1.15] font-bold" style="font-family:Fraunces,Georgia,serif;color:${NAVY}">${esc(page.title)}</h1>
+      <div class="flex flex-col gap-4">${renderRichText(page.body)}</div>
+    </div>
+  </article>`;
 }
 
 function scheduleLine() {
@@ -389,9 +448,16 @@ function render() {
   document.documentElement.lang = lang;
   const root = document.getElementById('welcome-root');
   const church = data?.church || { name: '' };
+  if (PAGE_SLUG) {
+    root.innerHTML = header(church) + pageView() + (data ? findUs(church) : '') + footer();
+    document.getElementById('welcome-bar').innerHTML = bottomBar();
+    if (data?.page) document.title = `${data.page.title} · ${church.name || ''}`;
+    bind();
+    return;
+  }
   let body = header(church) + hero(church) + mainActions() + helpGrid();
   if (data) {
-    body += programSection() + sermonSection() + eventsSection() + findUs(church);
+    body += discoverSection() + programSection() + sermonSection() + eventsSection() + findUs(church);
   } else {
     body += `<p class="px-5 pt-8 text-sm text-[#5B6475]">${loading ? '…' : esc(tx('error'))}</p>`;
   }
@@ -408,6 +474,7 @@ function bind() {
     try { localStorage.setItem(LANG_KEY, lang); } catch { /* storage blocked */ }
     render();
   });
+  root.querySelector('[data-action="menu"]')?.addEventListener('click', () => { menuOpen = !menuOpen; render(); });
   root.querySelector('[data-action="program"]')?.addEventListener('click', () => { showAllProgram = !showAllProgram; render(); });
   root.querySelector('[data-action="sermons"]')?.addEventListener('click', () => { showAllSermons = !showAllSermons; render(); });
 }
@@ -451,7 +518,7 @@ async function checkLive() {
 async function main() {
   installChurchLinks();
   render();
-  const portal = supabase.functions.invoke('public-portal', { body: churchBody() })
+  const portal = supabase.functions.invoke('public-portal', { body: { ...churchBody(), ...(PAGE_SLUG ? { page: PAGE_SLUG } : {}) } })
     .then(({ data: result, error }) => { if (!error && result) { data = result; if (result.church?.name) document.title = result.church.name; } })
     .catch(() => {});
   await Promise.all([portal, checkLive()]);
