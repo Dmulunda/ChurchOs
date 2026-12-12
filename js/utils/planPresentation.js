@@ -68,6 +68,30 @@ export function buildComparisonRows(plans) {
   ];
 }
 
+// The Free plan's name follows the app's language ("Free" / "Gratuit");
+// the paid plans keep their brand names (Basic, Pro, Premium).
+export function planDisplayName(plan) {
+  return plan.plan_group === 'free' ? t('plans.free') : plan.name;
+}
+
+export function isFreePlan(plan) {
+  return plan?.plan_group === 'free';
+}
+
+// "Start free" / "Switch to Free": no Stripe checkout -- the church's
+// Super Admin moves it to Free with choose_free_plan() (saas sql/181),
+// which refuses while a paid subscription runs or above 50 members.
+// Returns null on success, or a message to show.
+export async function chooseFreePlan(supabase) {
+  const { error } = await supabase.rpc('choose_free_plan');
+  if (!error) return null;
+  const message = error.message || '';
+  if (message.includes('cancel_subscription_first')) return t('plans.freeNeedsCancel');
+  if (message.includes('too_many_members')) return t('plans.freeTooManyMembers');
+  if (message.includes('only_super_admin')) return t('plans.freeOnlySuperAdmin');
+  return t('plans.billingActionFailed', { message });
+}
+
 function escapeHtmlLocal(str) {
   const div = document.createElement('div');
   div.textContent = str == null ? '' : String(str);
@@ -92,7 +116,7 @@ export function renderComparisonTable({ plans, currentPlanId, priceCellsHtml, ac
           <th class="text-left py-2 px-2"></th>
           ${plans.map((p) => `
             <th class="py-2 px-2 text-center align-bottom">
-              <div class="font-bold text-slate-800">${escapeHtmlLocal(p.name)}</div>
+              <div class="font-bold text-slate-800">${escapeHtmlLocal(planDisplayName(p))}</div>
               ${p.id === currentPlanId ? `<div class="text-[11px] font-semibold text-indigo-600 mt-0.5">${t('plans.currentPlan')}</div>` : ''}
             </th>
           `).join('')}

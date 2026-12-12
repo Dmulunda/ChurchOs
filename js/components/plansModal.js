@@ -7,7 +7,8 @@
 // confirms a checkout/cancellation. This modal only ever redirects out to
 // Stripe's hosted pages and back; it never writes billing state itself.
 import { t } from '../i18n.js';
-import { BASE_FEATURE_KEYS, renderComparisonTable, formatPlanPrice, formatMonthlyEquivalent } from '../utils/planPresentation.js';
+import { BASE_FEATURE_KEYS, renderComparisonTable, formatPlanPrice, formatMonthlyEquivalent, isFreePlan, chooseFreePlan } from '../utils/planPresentation.js';
+import { confirmDialog } from './confirmDialog.js';
 import { validatePromoCode, discountedPriceCents, promoErrorMessage, extractEdgeFunctionError } from '../utils/promoCode.js';
 
 export function createPlansModal({ supabase, currentPlanId, tenantName, stripeCustomerId }) {
@@ -125,9 +126,12 @@ export function createPlansModal({ supabase, currentPlanId, tenantName, stripeCu
     // Only checkout-able plans get a button -- any plan still missing a
     // real Stripe Price (not yet wired up) has no button, same as a
     // plan the tenant is already on.
-    const actionCellsHtml = plans.map((plan) => (plan.id !== currentPlanId && plan.stripe_price_id
-      ? `<button type="button" data-plan-key="${plan.key}" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">${t('plans.upgrade')}</button>`
-      : ''));
+    const onFree = isFreePlan(allPlans.find((p) => p.id === currentPlanId));
+    const actionCellsHtml = plans.map((plan) => (isFreePlan(plan)
+      ? (onFree ? '' : `<button type="button" data-free-plan class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-medium hover:bg-slate-50">${t('plans.switchToFree')}</button>`)
+      : plan.id !== currentPlanId && plan.stripe_price_id
+        ? `<button type="button" data-plan-key="${plan.key}" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">${t('plans.upgrade')}</button>`
+        : ''));
 
     bodyEl.innerHTML = `
       <div class="overflow-x-auto">
@@ -142,6 +146,20 @@ export function createPlansModal({ supabase, currentPlanId, tenantName, stripeCu
     bodyEl.querySelectorAll('[data-plan-key]').forEach((btn) => {
       btn.addEventListener('click', () => redirectTo('create_checkout_session', { plan_key: btn.dataset.planKey, promo_code: appliedPromo?.code }));
     });
+    bodyEl.querySelector('[data-free-plan]')?.addEventListener('click', switchToFree);
+  }
+
+  async function switchToFree() {
+    if (!(await confirmDialog({ message: t('plans.freeConfirm'), confirmLabel: t('plans.switchToFree'), danger: false }))) return;
+    statusEl.className = 'text-sm text-slate-500 mt-3';
+    statusEl.textContent = t('common.loading');
+    const problem = await chooseFreePlan(supabase);
+    if (problem) {
+      statusEl.className = 'text-sm text-rose-600 mt-3';
+      statusEl.textContent = problem;
+      return;
+    }
+    window.location.reload();
   }
 
   function updateIntervalButtons() {

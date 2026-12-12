@@ -8,7 +8,7 @@
 // js/landingText.js (data-l="key"); shared labels stay in i18n.js
 // (data-i18n).
 import { supabase } from './supabaseClient.js';
-import { renderComparisonTable, formatPlanPrice, formatMonthlyEquivalent, BASE_FEATURE_KEYS } from './utils/planPresentation.js';
+import { renderComparisonTable, formatPlanPrice, formatMonthlyEquivalent, BASE_FEATURE_KEYS, planDisplayName } from './utils/planPresentation.js';
 import { getLang, setLang, onLangChange, loadLabelOverrides, applyStaticTranslations, departmentLabel, t, formatMoney } from './i18n.js';
 import { DEPARTMENT_KEYS } from './departments.js';
 import { LANDING_TEXT } from './landingText.js';
@@ -210,10 +210,11 @@ function renderPricing() {
   if (allPlans.length === 0) return;
   const grid = document.querySelector('[data-el="pricing-grid"]');
   const plans = allPlans.filter((p) => p.billing_interval === selectedPricingInterval);
-  // The middle plan is highlighted (Pro today).
-  const highlightIndex = plans.length >= 3 ? 1 : -1;
+  // Pro is the recommended plan.
+  const highlightIndex = plans.findIndex((p) => p.plan_group === 'pro');
+  const columns = plans.length >= 4 ? 'md:grid-cols-2 lg:grid-cols-4' : `md:grid-cols-${Math.min(plans.length, 3)}`;
 
-  grid.innerHTML = `<div class="grid md:grid-cols-${Math.min(plans.length, 3)} gap-5 items-stretch">${plans.map((plan, i) => {
+  grid.innerHTML = `<div class="grid ${columns} gap-5 items-stretch">${plans.map((plan, i) => {
     const hl = i === highlightIndex;
     const isYearly = plan.billing_interval === 'yearly';
     const price = plan.price_cents === 0
@@ -223,7 +224,7 @@ function renderPricing() {
     return `
       <div class="plan ${hl ? 'plan--hl md:-my-3 md:py-10' : ''}">
         ${hl ? `<span class="absolute -top-3 left-1/2 -translate-x-1/2 text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full" style="background:var(--gold);color:var(--navy)">${escapeHtml(L('recommended'))}</span>` : ''}
-        <p class="font-display text-[24px] font-bold" style="color:${hl ? '#fff' : 'var(--navy)'}">${escapeHtml(plan.name)}</p>
+        <p class="font-display text-[24px] font-bold" style="color:${hl ? '#fff' : 'var(--navy)'}">${escapeHtml(planDisplayName(plan))}</p>
         <div class="mt-4 flex items-end gap-1">
           <span class="font-display text-[42px] leading-none font-bold">${price}</span>
           ${plan.price_cents ? `<span class="pb-1 text-sm ${hl ? 'text-white/70' : ''}" style="${hl ? '' : 'color:var(--muted)'}">${escapeHtml(isYearly ? L('perYearShort') : L('perMonthShort'))}</span>` : ''}

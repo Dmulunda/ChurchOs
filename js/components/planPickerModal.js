@@ -16,7 +16,8 @@
 // just closes the modal and lets authScreen.js carry on into the app
 // exactly like today's cardless trial.
 import { t } from '../i18n.js';
-import { BASE_FEATURE_KEYS, renderComparisonTable, formatPlanPrice, formatMonthlyEquivalent } from '../utils/planPresentation.js';
+import { BASE_FEATURE_KEYS, renderComparisonTable, formatPlanPrice, formatMonthlyEquivalent, isFreePlan, chooseFreePlan } from '../utils/planPresentation.js';
+import { confirmDialog } from './confirmDialog.js';
 import { validatePromoCode, discountedPriceCents, promoErrorMessage, extractEdgeFunctionError } from '../utils/promoCode.js';
 
 export function createPlanPickerModal({ supabase, onSkip }) {
@@ -120,9 +121,11 @@ export function createPlanPickerModal({ supabase, onSkip }) {
       return `<div class="font-bold text-slate-900">${price}</div>${monthlyEquivalent}`;
     });
 
-    const actionCellsHtml = plans.map((plan) => (plan.stripe_price_id
-      ? `<button type="button" data-plan-key="${plan.key}" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">${t('planPicker.selectPlan')}</button>`
-      : ''));
+    const actionCellsHtml = plans.map((plan) => (isFreePlan(plan)
+      ? `<button type="button" data-free-plan class="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700">${t('plans.startFree')}</button>`
+      : plan.stripe_price_id
+        ? `<button type="button" data-plan-key="${plan.key}" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">${t('planPicker.selectPlan')}</button>`
+        : ''));
 
     bodyEl.innerHTML = `
       <div class="overflow-x-auto">
@@ -137,6 +140,20 @@ export function createPlanPickerModal({ supabase, onSkip }) {
     bodyEl.querySelectorAll('[data-plan-key]').forEach((btn) => {
       btn.addEventListener('click', () => startCheckout(btn.dataset.planKey));
     });
+    bodyEl.querySelector('[data-free-plan]')?.addEventListener('click', startFree);
+  }
+
+  async function startFree() {
+    if (!(await confirmDialog({ message: t('plans.freeConfirm'), confirmLabel: t('plans.startFree'), danger: false }))) return;
+    statusEl.className = 'text-sm text-slate-500 mt-3';
+    statusEl.textContent = t('common.loading');
+    const problem = await chooseFreePlan(supabase);
+    if (problem) {
+      statusEl.className = 'text-sm text-rose-600 mt-3';
+      statusEl.textContent = problem;
+      return;
+    }
+    window.location.reload();
   }
 
   function updateIntervalButtons() {
