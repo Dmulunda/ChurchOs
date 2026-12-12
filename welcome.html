@@ -18,6 +18,14 @@
     body { font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
     #welcome-root a { text-decoration: none; }
     #welcome-root a.underline { text-decoration: underline; }
+    /* Computer screens: use the whole width, content centred up to 1120px;
+       the phone shortcut bar is not needed (its links are on the page). */
+    @media (min-width: 1024px) {
+      body { background: #F6F4EF; }
+      #welcome-root { max-width: none; }
+      #welcome-root .wrap { padding-left: max(2.5rem, calc((100% - 1120px) / 2)) !important; padding-right: max(2.5rem, calc((100% - 1120px) / 2)) !important; }
+      #welcome-bar { display: none; }
+    }
   </style>
 </head>
 <body class="bg-[#0B1F3A] min-h-screen text-[#1B2433]">

@@ -128,12 +128,21 @@ const pageHref = (slug) => `welcome.html?page=${encodeURIComponent(slug)}`;
 // ---------- pieces ----------
 function header(church) {
   const logo = church?.logo_url || 'img/church-on-point-icon.png';
-  return `<header style="background:${NAVY}" class="px-5 py-3.5 flex items-center justify-between gap-3">
+  const pages = data?.pages || [];
+  // On a computer the pages sit in the header itself (up to 6; more keep the Menu).
+  const inlineNav = pages.length > 0 && pages.length <= 6;
+  const navLink = (href, label, current) => `<a href="${attr(href)}" class="h-11 px-3 rounded-full text-[14px] font-semibold flex items-center ${current ? 'text-[#E0B654]' : 'text-white hover:text-[#E0B654]'}" ${current ? 'aria-current="page"' : ''}>${esc(label)}</a>`;
+  return `<header style="background:${NAVY}" class="wrap px-5 py-3.5 flex items-center justify-between gap-3">
     <a href="welcome.html" class="bg-white rounded-xl px-2.5 py-1.5 flex items-center">
       <img src="${attr(logo)}" alt="${attr(church?.name || '')}" class="h-[34px] block" onerror="this.src='img/church-on-point-icon.png'">
     </a>
+    ${inlineNav ? `<nav aria-label="${attr(tx('menu'))}" class="hidden lg:flex items-center gap-1 flex-1 justify-center">
+      ${navLink('welcome.html', tx('home'), !PAGE_SLUG)}
+      ${pages.map((pg) => navLink(pageHref(pg.slug), pg.title, pg.slug === PAGE_SLUG)).join('')}
+    </nav>` : ''}
     <div class="flex items-center gap-2">
-      ${(data?.pages || []).length ? `<button type="button" data-action="menu" aria-expanded="${menuOpen}" aria-controls="site-menu" class="h-11 px-3.5 rounded-full border border-white/35 text-white text-[13px] font-semibold flex items-center gap-1.5"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>${esc(tx('menu'))}</button>` : ''}
+      <a href="give.html" class="hidden lg:flex h-11 px-4 rounded-full text-[13px] font-bold items-center" style="background:${GOLD};color:${NAVY}">${esc(tx('give'))}</a>
+      ${pages.length ? `<button type="button" data-action="menu" aria-expanded="${menuOpen}" aria-controls="site-menu" class="${inlineNav ? 'lg:hidden ' : ''}h-11 px-3.5 rounded-full border border-white/35 text-white text-[13px] font-semibold flex items-center gap-1.5"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>${esc(tx('menu'))}</button>` : ''}
       <button type="button" data-action="lang" class="h-11 min-w-[44px] px-3 rounded-full border border-white/35 text-white text-[13px] font-semibold">${esc(tx('langSwitch'))}</button>
       <a href="app.html?signin=1" class="h-11 px-3.5 rounded-full bg-white/10 text-white text-[13px] font-semibold flex items-center">${esc(tx('signIn'))}</a>
     </div>
@@ -144,7 +153,7 @@ function siteMenu() {
   const pages = data?.pages || [];
   if (!pages.length || !menuOpen) return '';
   const item = (href, label, current) => `<a href="${attr(href)}" class="px-5 h-12 flex items-center text-[15px] font-semibold border-b border-white/10 ${current ? 'text-[#E0B654]' : 'text-white'}" ${current ? 'aria-current="page"' : ''}>${esc(label)}</a>`;
-  return `<nav id="site-menu" aria-label="${attr(tx('menu'))}" style="background:${NAVY}" class="border-t border-white/15">
+  return `<nav id="site-menu" aria-label="${attr(tx('menu'))}" style="background:${NAVY}" class="wrap border-t border-white/15">
     ${item('welcome.html', tx('home'), !PAGE_SLUG)}
     ${pages.map((p) => item(pageHref(p.slug), p.title, p.slug === PAGE_SLUG)).join('')}
   </nav>`;
@@ -153,12 +162,12 @@ function siteMenu() {
 function discoverSection() {
   const pages = data?.pages || [];
   if (!pages.length) return '';
-  return `<section class="px-5 pt-7 flex flex-col gap-3">
+  return `<section class="wrap px-5 pt-7 lg:pt-12 flex flex-col gap-3">
     ${sectionTitle(tx('discover'))}
-    <div class="grid grid-cols-2 gap-2.5">
-      ${pages.map((p) => `<a href="${attr(pageHref(p.slug))}" class="relative rounded-2xl overflow-hidden flex items-end min-h-[112px]" style="background:${NAVY}">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 lg:gap-4">
+      ${pages.map((p) => `<a href="${attr(pageHref(p.slug))}" class="relative rounded-2xl overflow-hidden flex items-end min-h-[112px] lg:min-h-[200px]" style="background:${NAVY}">
         ${p.cover_url ? `<img src="${attr(p.cover_url)}" alt="" loading="lazy" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()"><span class="absolute inset-0" style="background:linear-gradient(to top, rgba(11,31,58,.85), rgba(11,31,58,.15))"></span>` : ''}
-        <span class="relative p-3.5 text-white font-bold text-[15px] leading-snug">${esc(p.title)}</span>
+        <span class="relative p-3.5 lg:p-5 text-white font-bold text-[15px] lg:text-[19px] leading-snug">${esc(p.title)}</span>
       </a>`).join('')}
     </div>
   </section>`;
@@ -167,18 +176,18 @@ function discoverSection() {
 function pageView() {
   const page = data?.page;
   if (!page) {
-    return `<section class="px-5 pt-8 pb-4 flex flex-col gap-4">
+    return `<section class="wrap px-5 pt-8 pb-4 flex flex-col gap-4">
       <p class="m-0 text-[15px] text-[#5B6475]">${esc(data ? tx('pageMissing') : (loading ? '…' : tx('error')))}</p>
       <a href="welcome.html" class="self-start h-11 px-4 rounded-xl text-white text-sm font-semibold flex items-center" style="background:${NAVY}">${esc(tx('backHome'))}</a>
     </section>`;
   }
   return `<article>
-    ${page.cover_url ? `<img src="${attr(page.cover_url)}" alt="" class="w-full block object-cover" style="aspect-ratio:16/9" onerror="this.remove()">` : ''}
-    <div class="px-5 pt-6 flex flex-col gap-4">
+    ${page.cover_url ? `<img src="${attr(page.cover_url)}" alt="" class="w-full block object-cover aspect-video lg:aspect-auto lg:h-[420px]" onerror="this.remove()">` : ''}
+    <div class="wrap px-5 pt-6 lg:pt-10"><div class="flex flex-col gap-4 lg:max-w-[760px] lg:mx-auto">
       <a href="welcome.html" class="self-start text-sm font-semibold underline" style="color:${NAVY}">← ${esc(tx('backHome'))}</a>
-      <h1 class="m-0 text-[32px] leading-[1.15] font-bold" style="font-family:Fraunces,Georgia,serif;color:${NAVY}">${esc(page.title)}</h1>
+      <h1 class="m-0 text-[32px] lg:text-[48px] leading-[1.15] font-bold" style="font-family:Fraunces,Georgia,serif;color:${NAVY}">${esc(page.title)}</h1>
       <div class="flex flex-col gap-4">${renderRichText(page.body)}</div>
-    </div>
+    </div></div>
   </article>`;
 }
 
@@ -255,32 +264,32 @@ function cap(s) {
 
 function hero(church) {
   if (liveState?.live && liveState.video_id) {
-    return `<section class="px-5 pt-3 pb-6 flex flex-col gap-3.5" style="background:${NAVY}">
-      <span class="self-start flex items-center gap-2 text-white rounded-full px-3 py-1.5 text-xs font-bold tracking-wider" style="background:${LIVE_RED}">
+    return `<section class="wrap px-5 pt-3 pb-6 flex flex-col gap-3.5 lg:grid lg:grid-cols-2 lg:gap-x-12 lg:gap-y-4 lg:content-center lg:py-14" style="background:${NAVY}">
+      <span class="lg:col-start-1 self-start flex items-center gap-2 text-white rounded-full px-3 py-1.5 text-xs font-bold tracking-wider" style="background:${LIVE_RED}">
         <span class="relative inline-flex h-2 w-2"><span class="absolute inline-flex h-full w-full rounded-full bg-white opacity-75 animate-ping"></span><span class="relative inline-flex h-2 w-2 rounded-full bg-white"></span></span>
         ${esc(tx('liveBadge'))}
       </span>
-      <h1 class="m-0 text-[30px] leading-tight text-white font-bold" style="font-family:Fraunces,Georgia,serif">${esc(tx('liveTitle'))}</h1>
-      ${liveState.title ? `<p class="m-0 text-sm" style="color:#C9D2E3">${esc(liveState.title)}</p>` : ''}
-      <a href="live.html" class="relative block rounded-[18px] overflow-hidden border-2" style="border-color:${LIVE_RED};background:#1B2B47;aspect-ratio:16/9">
+      <h1 class="lg:col-start-1 m-0 text-[30px] lg:text-[48px] leading-tight text-white font-bold" style="font-family:Fraunces,Georgia,serif">${esc(tx('liveTitle'))}</h1>
+      ${liveState.title ? `<p class="lg:col-start-1 m-0 text-sm lg:text-base" style="color:#C9D2E3">${esc(liveState.title)}</p>` : ''}
+      <a href="live.html" class="lg:col-start-2 lg:row-start-1 lg:row-span-4 lg:self-center relative block rounded-[18px] overflow-hidden border-2" style="border-color:${LIVE_RED};background:#1B2B47;aspect-ratio:16/9">
         <img src="https://i.ytimg.com/vi/${encodeURIComponent(liveState.video_id)}/hqdefault.jpg" alt="${attr(tx('youtubePlayer'))}" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
         <span class="absolute inset-0 flex items-center justify-center"><span class="w-[68px] h-[68px] rounded-full text-white flex items-center justify-center" style="background:${LIVE_RED}">${PLAY(28)}</span></span>
       </a>
-      <a href="live.html" class="h-[50px] rounded-[14px] text-white font-bold text-base flex items-center justify-center" style="background:${LIVE_RED}">${esc(tx('joinLive'))}</a>
+      <a href="live.html" class="lg:col-start-1 lg:max-w-[360px] h-[50px] rounded-[14px] text-white font-bold text-base flex items-center justify-center" style="background:${LIVE_RED}">${esc(tx('joinLive'))}</a>
     </section>`;
   }
-  return `<section class="px-5 pt-3 pb-7 flex flex-col gap-[18px]" style="background:${NAVY}">
-    <div class="flex flex-col gap-2.5">
+  return `<section class="wrap px-5 pt-3 pb-7 flex flex-col gap-[18px] lg:grid lg:grid-cols-2 lg:gap-14 lg:items-center lg:py-16" style="background:${NAVY}">
+    <div class="flex flex-col gap-2.5 lg:gap-4">
       <p class="m-0 text-xs font-semibold tracking-[1.5px] uppercase" style="color:${GOLD}">${esc(church?.name || church?.address || tx('kicker'))}</p>
-      <h1 class="m-0 text-[36px] leading-[1.1] text-white font-bold" style="font-family:Fraunces,Georgia,serif">${esc(tx('title'))}</h1>
-      <p class="m-0 text-[15px] leading-relaxed" style="color:#C9D2E3">${esc(tx('intro'))}</p>
+      <h1 class="m-0 text-[36px] lg:text-[60px] leading-[1.1] text-white font-bold" style="font-family:Fraunces,Georgia,serif">${esc(tx('title'))}</h1>
+      <p class="m-0 text-[15px] lg:text-[18px] leading-relaxed lg:max-w-[520px]" style="color:#C9D2E3">${esc(tx('intro'))}</p>
     </div>
     <div data-el="live-card">${heroLiveCard()}</div>
   </section>`;
 }
 
 function mainActions() {
-  return `<section class="px-5 pt-5 grid grid-cols-2 gap-2.5">
+  return `<section class="wrap px-5 pt-5 lg:pt-8 grid grid-cols-2 gap-2.5 lg:gap-4">
     <a href="guest-checkin.html?d=${todayLocal()}" class="h-[52px] rounded-[14px] font-bold text-[15px] flex items-center justify-center gap-2" style="background:${GOLD};color:${NAVY}">${icon('userPlus', 18)} ${esc(tx('newHere'))}</a>
     <a href="give.html" class="h-[52px] rounded-[14px] bg-white font-bold text-[15px] flex items-center justify-center gap-2 border-[1.5px]" style="border-color:${NAVY};color:${NAVY}">${icon('heart', 18)} ${esc(tx('give'))}</a>
   </section>`;
@@ -299,9 +308,9 @@ function sectionTitle(title, right = '') {
 }
 
 function helpGrid() {
-  return `<section class="px-5 pt-7 flex flex-col gap-3">
+  return `<section class="wrap px-5 pt-7 lg:pt-12 flex flex-col gap-3">
     ${sectionTitle(tx('helpTitle'))}
-    <div class="grid grid-cols-2 gap-2.5">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 lg:gap-4">
       ${helpCard('prayer.html', 'prayer', tx('prayer'), tx('prayerSub'))}
       ${helpCard('booking.html', 'calendar', tx('pastor'), tx('pastorSub'))}
       ${helpCard('register.html', 'pen', tx('member'), tx('memberSub'))}
@@ -313,7 +322,7 @@ function helpGrid() {
 function programSection() {
   const list = data?.program || [];
   if (!list.length) {
-    return `<section class="px-5 pt-7 flex flex-col gap-3">${sectionTitle(tx('thisWeek'))}<p class="m-0 text-sm text-[#5B6475]">${esc(tx('noProgram'))}</p></section>`;
+    return `<section class="wrap px-5 pt-7 lg:pt-12 flex flex-col gap-3">${sectionTitle(tx('thisWeek'))}<p class="m-0 text-sm text-[#5B6475]">${esc(tx('noProgram'))}</p></section>`;
   }
   const soon = list.filter((p) => (new Date(`${p.date}T12:00:00`) - Date.now()) / 86400000 < 7);
   const shown = showAllProgram ? list : (soon.length ? soon : list.slice(0, 3));
@@ -334,9 +343,9 @@ function programSection() {
       </div>
     </div>`;
   };
-  return `<section class="pt-7 flex flex-col gap-3">
-    <div class="px-5">${sectionTitle(tx('thisWeek'), toggle)}</div>
-    <div class="${showAllProgram ? 'px-5 grid grid-cols-1 gap-2.5 [&>div]:w-auto' : 'flex gap-2.5 px-5 pb-1 overflow-x-auto snap-x'}">${shown.map(card).join('')}</div>
+  return `<section class="pt-7 lg:pt-12 flex flex-col gap-3">
+    <div class="wrap px-5">${sectionTitle(tx('thisWeek'), toggle)}</div>
+    <div class="wrap ${showAllProgram ? 'px-5 grid grid-cols-1 lg:grid-cols-3 gap-2.5 [&>div]:w-auto' : 'flex gap-2.5 px-5 pb-1 overflow-x-auto snap-x lg:grid lg:grid-cols-4 lg:overflow-visible lg:[&>div]:w-auto'}">${shown.map(card).join('')}</div>
   </section>`;
 }
 
@@ -365,15 +374,15 @@ function sermonSection() {
       <p class="m-0 text-[13px] text-[#5B6475]">${esc([s.preacher, s.preached_on && new Date(`${s.preached_on}T12:00:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'long' })].filter(Boolean).join(' · '))}</p>
       ${buttons(s, false)}
     </div>`).join('') : '';
-  return `<section class="px-5 pt-7 flex flex-col gap-3">
+  return `<section class="wrap px-5 pt-7 lg:pt-12 flex flex-col gap-3">
     ${sectionTitle(tx('latestSermon'), toggle)}
-    <div class="bg-white border border-[#E6E1D6] rounded-[18px] overflow-hidden flex flex-col">
-      ${vid ? `<a href="${attr(sermonLink(first))}" target="_blank" rel="noopener" class="relative block" style="background:#1B2B47;aspect-ratio:16/9">
+    <div class="bg-white border border-[#E6E1D6] rounded-[18px] overflow-hidden flex flex-col lg:flex-row">
+      ${vid ? `<a href="${attr(sermonLink(first))}" target="_blank" rel="noopener" class="relative block lg:w-1/2 lg:shrink-0" style="background:#1B2B47;aspect-ratio:16/9">
         <img src="https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg" alt="" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
         <span class="absolute inset-0 flex items-center justify-center"><span class="w-16 h-16 rounded-full bg-white/90 flex items-center justify-center" style="color:${NAVY}">${PLAY(26)}</span></span>
       </a>` : ''}
-      <div class="p-4 flex flex-col gap-1.5">
-        <p class="m-0 text-[17px] font-bold leading-snug text-[#1B2433]">${esc(first.title)}</p>
+      <div class="p-4 lg:p-8 flex flex-col gap-1.5 lg:justify-center">
+        <p class="m-0 text-[17px] lg:text-[22px] font-bold leading-snug text-[#1B2433]">${esc(first.title)}</p>
         ${meta ? `<p class="m-0 text-[13px] text-[#5B6475]">${esc(meta)}</p>` : ''}
         ${first.summary ? `<p class="m-0 text-sm text-[#5B6475]">${esc(first.summary)}</p>` : ''}
         ${buttons(first, true)}
@@ -388,8 +397,9 @@ function eventsSection() {
   if (!list.length) return '';
   const fmt = (iso) => new Date(iso).toLocaleString(locale(), { weekday: 'short', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
   const price = (c) => (c ? new Intl.NumberFormat(locale(), { style: 'currency', currency: 'CAD' }).format(c / 100) : tx('free'));
-  return `<section class="px-5 pt-7 flex flex-col gap-3">
+  return `<section class="wrap px-5 pt-7 lg:pt-12 flex flex-col gap-3">
     ${sectionTitle(tx('events'))}
+    <div class="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:gap-4">
     ${list.map((e) => `<div class="bg-white border border-[#E6E1D6] rounded-2xl p-4 flex items-center justify-between gap-3">
       <div class="min-w-0 flex flex-col gap-0.5">
         <span class="font-bold text-[15px] text-[#1B2433]">${esc(e.title)}</span>
@@ -397,6 +407,7 @@ function eventsSection() {
       </div>
       <a href="event.html?event=${encodeURIComponent(e.id)}" class="shrink-0 h-11 px-4 rounded-xl text-white text-sm font-semibold flex items-center" style="background:${NAVY}">${esc(tx('register'))}</a>
     </div>`).join('')}
+    </div>
   </section>`;
 }
 
@@ -407,9 +418,9 @@ function findUs(church) {
   const contact = [church?.phone, church?.email].filter(Boolean).join(' · ');
   const tel = church?.phone ? church.phone.replace(/[^\d+]/g, '') : '';
   if (!church?.address && !contact && !chips) return '';
-  return `<section class="px-5 pt-7 flex flex-col gap-3">
+  return `<section class="wrap px-5 pt-7 lg:pt-12 flex flex-col gap-3">
     ${sectionTitle(tx('findUs'))}
-    ${church?.address || contact ? `<div class="bg-white border border-[#E6E1D6] rounded-2xl p-4 flex flex-col gap-3">
+    ${church?.address || contact ? `<div class="bg-white border border-[#E6E1D6] rounded-2xl p-4 lg:p-6 flex flex-col gap-3 lg:max-w-[640px]">
       <div class="flex flex-col gap-1">
         ${church?.address ? `<span class="font-bold text-[15px] text-[#1B2433]">${esc(church.address)}</span>` : ''}
         ${contact ? `<span class="text-sm text-[#5B6475]">${esc(contact)}</span>` : ''}
@@ -425,7 +436,7 @@ function findUs(church) {
 }
 
 function footer() {
-  return `<footer class="mt-8 px-5 pt-6 pb-28 border-t border-[#E6E1D6] flex flex-col gap-2.5 items-center text-center">
+  return `<footer class="wrap mt-8 lg:mt-14 px-5 pt-6 pb-28 lg:pb-10 border-t border-[#E6E1D6] flex flex-col gap-2.5 items-center text-center">
     <p class="m-0 text-sm text-[#1B2433]">${esc(tx('already'))} <a href="app.html?signin=1" class="font-bold underline" style="color:${NAVY}">${esc(tx('signIn'))}</a> · <a href="index.html?signup=1" class="font-bold underline" style="color:${NAVY}">${esc(tx('createAccount'))}</a></p>
     <p class="m-0 text-xs text-[#5B6475] flex items-center gap-1.5">${icon('lock', 14)} ${esc(tx('privacy'))}</p>
   </footer>`;
