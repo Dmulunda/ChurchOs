@@ -40,7 +40,7 @@ export function publicPageUrl(churchSlug, pageSlug) {
   return new URL(`welcome.html?church=${encodeURIComponent(churchSlug)}${pageSlug ? `&page=${encodeURIComponent(pageSlug)}` : ''}`, location.href).href;
 }
 
-async function resizeToJpeg(file) {
+export async function resizeToJpeg(file) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((resolve, reject) => {

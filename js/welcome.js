@@ -11,12 +11,18 @@
 // cards on the Home page; welcome.html?church=<slug>&page=<page> shows
 // one of them (also reached as www.churchonpoint.com/<slug>/<page>
 // through 404.html).
+// Website template (saas sql/184): the sections the church has filled in
+// and chosen to show (welcome text and photo, service times, plan your
+// visit, about, pastors, ministries, give) join the page in their place;
+// hidden ones are never sent here. Program, sermons and events stay
+// automatic.
 import { supabase } from './supabaseClient.js';
 import { churchBody, installChurchLinks, rememberDomainChurch } from './churchContext.js';
 import { fetchLiveStatus } from './liveStatus.js';
 import { serviceState, formatServiceTime, slotFor, placeLabel } from './liveSchedule.js';
 import { clipPageUrl } from './utils/videoClip.js';
 import { renderRichText } from './utils/richText.js';
+import { isHttpsUrl } from './utils/siteSections.js';
 
 const LANG_KEY = 'choir-hub-lang';
 const NAVY = '#0B1F3A';
@@ -48,6 +54,7 @@ const TEXT = {
     error: 'Could not load the latest information. Please try again later.',
     menu: 'Menu', home: 'Home', discover: 'Discover', backHome: 'Back to home',
     pageMissing: 'This page is not available.',
+    letUsKnow: 'Let us know you are coming', bookMeeting: 'Talk with a pastor', bookMeetingSub: 'Choose a time that suits you.', bookMeetingBtn: 'Book a meeting', giveOnline: 'Give online',
   },
   fr: {
     kicker: '', title: 'Bienvenue à la maison.',
@@ -73,6 +80,7 @@ const TEXT = {
     error: 'Impossible de charger les dernières informations. Réessayez plus tard.',
     menu: 'Menu', home: 'Accueil', discover: 'Découvrir', backHome: "Retour à l'accueil",
     pageMissing: "Cette page n'est pas disponible.",
+    letUsKnow: 'Dites-nous que vous venez', bookMeeting: 'Parler avec un pasteur', bookMeetingSub: 'Choisissez le moment qui vous convient.', bookMeetingBtn: 'Prendre rendez-vous', giveOnline: 'Donner en ligne',
   },
 };
 
@@ -278,13 +286,18 @@ function hero(church) {
       <a href="live.html" class="lg:col-start-1 lg:max-w-[360px] h-[50px] rounded-[14px] text-white font-bold text-base flex items-center justify-center" style="background:${LIVE_RED}">${esc(tx('joinLive'))}</a>
     </section>`;
   }
-  return `<section class="wrap px-5 pt-3 pb-7 flex flex-col gap-[18px] lg:grid lg:grid-cols-2 lg:gap-14 lg:items-center lg:py-16" style="background:${NAVY}">
+  const custom = section('hero');
+  const photo = custom && isHttpsUrl(custom.photo_url) ? custom.photo_url : '';
+  return `<section class="relative overflow-hidden" style="background:${NAVY}">
+    ${photo ? `<img src="${attr(photo)}" alt="" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()"><span class="absolute inset-0" style="background:linear-gradient(to top, rgba(11,31,58,.94), rgba(11,31,58,.55))"></span>` : ''}
+    <div class="wrap relative px-5 pt-3 pb-7 flex flex-col gap-[18px] lg:grid lg:grid-cols-2 lg:gap-14 lg:items-center ${photo ? 'lg:py-24' : 'lg:py-16'}">
     <div class="flex flex-col gap-2.5 lg:gap-4">
       <p class="m-0 text-xs font-semibold tracking-[1.5px] uppercase" style="color:${GOLD}">${esc(church?.name || church?.address || tx('kicker'))}</p>
-      <h1 class="m-0 text-[36px] lg:text-[60px] leading-[1.1] text-white font-bold" style="font-family:Fraunces,Georgia,serif">${esc(tx('title'))}</h1>
-      <p class="m-0 text-[15px] lg:text-[18px] leading-relaxed lg:max-w-[520px]" style="color:#C9D2E3">${esc(tx('intro'))}</p>
+      <h1 class="m-0 text-[36px] lg:text-[60px] leading-[1.1] text-white font-bold" style="font-family:Fraunces,Georgia,serif">${esc(custom?.heading || tx('title'))}</h1>
+      <p class="m-0 text-[15px] lg:text-[18px] leading-relaxed lg:max-w-[520px]" style="color:#DCE3EE">${esc(custom?.text || tx('intro'))}</p>
     </div>
     <div data-el="live-card">${heroLiveCard()}</div>
+    </div>
   </section>`;
 }
 
@@ -411,6 +424,120 @@ function eventsSection() {
   </section>`;
 }
 
+// ---------- website template sections (saas sql/184) ----------
+function section(key) {
+  const c = data?.sections?.[key];
+  return c && typeof c === 'object' ? c : null;
+}
+const items = (c) => (Array.isArray(c?.items) ? c.items.filter((i) => i && typeof i === 'object') : []);
+const display = (s, extra = '') => `<h2 class="m-0 text-[26px] lg:text-[40px] leading-tight font-bold ${extra}" style="font-family:Fraunces,Georgia,serif;color:${NAVY}">${esc(s)}</h2>`;
+
+function timesSection() {
+  const c = section('times');
+  const list = items(c).filter((i) => i.label || i.value);
+  if (!c || !list.length) return '';
+  return `<section class="bg-white border-b border-[#E6E1D6]">
+    <div class="wrap px-5 py-5 lg:py-7 flex flex-col gap-3">
+      ${c.heading ? `<p class="m-0 text-xs font-bold tracking-[1.5px] uppercase text-[#5B6475]">${esc(c.heading)}</p>` : ''}
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-6">
+        ${list.map((i) => `<div class="flex flex-col gap-0.5"><span class="text-[13px] font-semibold text-[#5B6475]">${esc(i.label)}</span><span class="text-[17px] lg:text-[19px] font-bold text-[#1B2433]">${esc(i.value)}</span></div>`).join('')}
+      </div>
+    </div>
+  </section>`;
+}
+
+function visitSection(church) {
+  const c = section('visit');
+  if (!c) return '';
+  return `<section id="visit" class="wrap px-5 pt-10 lg:pt-20 flex flex-col gap-5 lg:gap-8">
+    <div class="flex flex-col gap-2 lg:max-w-[680px]">
+      ${c.heading ? display(c.heading) : ''}
+      ${c.text ? `<p class="m-0 text-[15px] lg:text-[18px] leading-relaxed text-[#3B4555]">${esc(c.text)}</p>` : ''}
+    </div>
+    ${items(c).length ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-5">
+      ${items(c).map((i) => `<div class="bg-white border border-[#E6E1D6] rounded-2xl p-5 flex flex-col gap-2">
+        ${i.title ? `<p class="m-0 font-bold text-[17px] text-[#1B2433]">${esc(i.title)}</p>` : ''}
+        ${i.text ? `<p class="m-0 text-[14.5px] leading-relaxed text-[#5B6475]">${esc(i.text)}</p>` : ''}
+      </div>`).join('')}
+    </div>` : ''}
+    <div class="flex flex-wrap gap-2.5">
+      <a href="guest-checkin.html?d=${todayLocal()}" class="h-[50px] px-5 rounded-[14px] text-white font-bold text-[15px] flex items-center" style="background:${NAVY}">${esc(tx('letUsKnow'))}</a>
+      ${church?.address ? `<a href="https://maps.google.com/?q=${encodeURIComponent(church.address)}" target="_blank" rel="noopener" class="h-[50px] px-5 rounded-[14px] bg-white font-bold text-[15px] flex items-center border-[1.5px]" style="border-color:${NAVY};color:${NAVY}">${esc(tx('directions'))}</a>` : ''}
+    </div>
+  </section>`;
+}
+
+function aboutSection() {
+  const c = section('about');
+  if (!c) return '';
+  const photo = isHttpsUrl(c.photo_url) ? c.photo_url : '';
+  return `<section class="wrap px-5 pt-10 lg:pt-20">
+    <div class="bg-white border border-[#E6E1D6] rounded-3xl overflow-hidden ${photo ? 'lg:grid lg:grid-cols-2' : ''}">
+      ${photo ? `<img src="${attr(photo)}" alt="" class="w-full h-full object-cover aspect-[4/3] lg:aspect-auto" onerror="this.remove()">` : ''}
+      <div class="p-6 lg:p-12 flex flex-col gap-4 ${photo ? '' : 'lg:max-w-[760px]'}">
+        ${c.heading ? display(c.heading) : ''}
+        ${c.text ? `<div class="flex flex-col gap-3.5 text-[#3B4555]">${renderRichText(c.text, { headingColor: NAVY })}</div>` : ''}
+      </div>
+    </div>
+  </section>`;
+}
+
+function leadersSection() {
+  const c = section('leaders');
+  if (!c) return '';
+  const people = items(c).filter((i) => i.name);
+  return `<section class="wrap px-5 pt-10 lg:pt-20 flex flex-col gap-5 lg:gap-8">
+    ${c.heading ? display(c.heading) : ''}
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-6">
+      ${people.map((p) => `<div class="flex flex-col gap-2">
+        ${isHttpsUrl(p.photo_url) ? `<img src="${attr(p.photo_url)}" alt="${attr(p.name)}" loading="lazy" class="w-full aspect-square rounded-2xl object-cover bg-[#E9E4D8]" onerror="this.remove()">`
+    : `<span class="w-full aspect-square rounded-2xl flex items-center justify-center text-[40px] font-bold" style="background:#E9E4D8;color:${NAVY};font-family:Fraunces,Georgia,serif" aria-hidden="true">${esc((p.name || '?').trim().charAt(0).toUpperCase())}</span>`}
+        <p class="m-0 font-bold text-[16px] lg:text-[18px] text-[#1B2433]">${esc(p.name)}</p>
+        ${p.role ? `<p class="m-0 text-[13.5px] text-[#5B6475]">${esc(p.role)}</p>` : ''}
+      </div>`).join('')}
+      <div class="rounded-2xl p-5 flex flex-col justify-center gap-3 col-span-2 lg:col-span-1" style="background:${NAVY}">
+        <p class="m-0 text-white text-[19px] font-bold" style="font-family:Fraunces,Georgia,serif">${esc(tx('bookMeeting'))}</p>
+        <p class="m-0 text-[14px] leading-snug" style="color:#C9D2E3">${esc(tx('bookMeetingSub'))}</p>
+        <a href="booking.html" class="self-start h-11 px-4 rounded-xl font-bold text-[14px] flex items-center" style="background:${GOLD};color:${NAVY}">${esc(tx('bookMeetingBtn'))}</a>
+      </div>
+    </div>
+  </section>`;
+}
+
+function ministriesSection() {
+  const c = section('ministries');
+  if (!c) return '';
+  const list = items(c).filter((i) => i.name);
+  return `<section class="mt-10 lg:mt-20" style="background:${NAVY}">
+    <div class="wrap px-5 py-10 lg:py-20 flex flex-col gap-5 lg:gap-8">
+      <div class="flex flex-col gap-2 lg:max-w-[640px]">
+        ${c.heading ? `<h2 class="m-0 text-[26px] lg:text-[40px] leading-tight font-bold text-white" style="font-family:Fraunces,Georgia,serif">${esc(c.heading)}</h2>` : ''}
+        ${c.text ? `<p class="m-0 text-[15px] lg:text-[18px] leading-relaxed" style="color:#C9D2E3">${esc(c.text)}</p>` : ''}
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-4">
+        ${list.map((m) => `<div class="rounded-2xl p-5 flex flex-col gap-1.5 border border-white/10" style="background:#13294A">
+          <span class="text-[18px] font-bold" style="color:${GOLD}">${esc(m.name)}</span>
+          ${m.text ? `<span class="text-[14.5px] leading-snug" style="color:#C9D2E3">${esc(m.text)}</span>` : ''}
+        </div>`).join('')}
+      </div>
+    </div>
+  </section>`;
+}
+
+function giveSection() {
+  const c = section('give');
+  if (!c) return '';
+  return `<section class="wrap px-5 pt-10 lg:pt-16">
+    <div class="rounded-3xl p-6 lg:p-12 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5" style="background:${GOLD}">
+      <div class="flex flex-col gap-2 lg:max-w-[620px]">
+        ${c.heading ? `<h2 class="m-0 text-[26px] lg:text-[38px] leading-tight font-bold" style="font-family:Fraunces,Georgia,serif;color:${NAVY}">${esc(c.heading)}</h2>` : ''}
+        ${c.text ? `<p class="m-0 text-[15px] lg:text-[17px] leading-relaxed text-[#2a2410]">${esc(c.text)}</p>` : ''}
+      </div>
+      <a href="give.html" class="self-start lg:self-center h-[52px] px-6 rounded-[14px] text-white font-bold text-[16px] flex items-center gap-2 shrink-0" style="background:${NAVY}">${icon('heart', 18)} ${esc(tx('giveOnline'))}</a>
+    </div>
+  </section>`;
+}
+
 function findUs(church) {
   const social = church?.social || {};
   const SOCIAL = [['facebook', 'Facebook'], ['youtube', 'YouTube'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['whatsapp', 'WhatsApp'], ['website', tx('website')]];
@@ -466,9 +593,10 @@ function render() {
     bind();
     return;
   }
-  let body = header(church) + hero(church) + mainActions() + helpGrid();
+  let body = header(church) + hero(church) + timesSection() + mainActions() + helpGrid();
   if (data) {
-    body += discoverSection() + programSection() + sermonSection() + eventsSection() + findUs(church);
+    body += visitSection(church) + aboutSection() + leadersSection() + ministriesSection()
+      + discoverSection() + programSection() + sermonSection() + eventsSection() + giveSection() + findUs(church);
   } else {
     body += `<p class="px-5 pt-8 text-sm text-[#5B6475]">${loading ? '…' : esc(tx('error'))}</p>`;
   }

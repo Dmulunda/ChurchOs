@@ -5,6 +5,7 @@
 // it; app.js's applyTenantLogo() re-reads that after this modal closes.
 import { t } from '../i18n.js';
 import { createChurchSitePagesModal, publicPageUrl } from './churchSitePagesModal.js';
+import { createChurchSiteSectionsModal } from './churchSiteSectionsModal.js';
 import {
   loadMyDenominationInfo, getMyExtensions, isGlobalSuperAdminForAnyDenomination,
   isGlobalSuperAdminForDenomination, createChurchExtension, grantDenominationRoleByEmail,
@@ -29,6 +30,7 @@ const TIME_ZONES = ['America/Toronto', 'America/Montreal', 'America/New_York', '
 
 export function createTenantLogoModal({ supabase, tenantId, userId, onSaved, onExtensionCreated }) {
   let sitePagesModal = null;
+  let siteSectionsModal = null;
   const root = document.createElement('div');
   root.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4';
   root.innerHTML = `
@@ -134,8 +136,12 @@ export function createTenantLogoModal({ supabase, tenantId, userId, onSaved, onE
         <input type="text" readonly data-el="public-link" class="flex-1 min-w-0 border border-slate-300 rounded-lg px-3 py-2 text-sm bg-slate-50" value="${escapeAttr(publicPageUrl(links.slug))}" />
         <button type="button" data-action="copy-public-link" class="px-3 py-2 rounded-lg border border-slate-300 text-sm">${t('logo.copyLink')}</button>
       </div>
+      <p class="text-xs text-slate-400 mb-2">${t('logo.websiteSectionsHint')}</p>
+      <div class="flex flex-wrap gap-2 mb-2">
+        <button type="button" data-action="site-sections" class="h-11 px-4 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700">${t('logo.websiteSections')}</button>
+        <button type="button" data-action="site-pages" class="h-11 px-4 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100">${t('logo.websitePages')}</button>
+      </div>
       <p class="text-xs text-slate-400 mb-2">${t('logo.websitePagesHint')}</p>
-      <button type="button" data-action="site-pages" class="h-11 px-4 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100 mb-2">${t('logo.websitePages')}</button>
       <h3 class="text-sm font-semibold text-slate-700 mt-4 mb-1">${t('logo.domainTitle')}</h3>
       <p class="text-xs text-slate-400 mb-2">${t('logo.domainHint')}</p>
       <div class="flex items-center gap-2 mb-2">
@@ -178,6 +184,10 @@ export function createTenantLogoModal({ supabase, tenantId, userId, onSaved, onE
     const phoneInput = contactSection.querySelector('[data-el="phone-input"]');
     const addressStatusEl = contactSection.querySelector('[data-el="address-status"]');
     const saveAddressBtn = contactSection.querySelector('[data-action="save-address"]');
+    contactSection.querySelector('[data-action="site-sections"]')?.addEventListener('click', () => {
+      siteSectionsModal = siteSectionsModal || createChurchSiteSectionsModal({ supabase, tenantId, churchSlug: links.slug });
+      siteSectionsModal.open();
+    });
     contactSection.querySelector('[data-action="site-pages"]')?.addEventListener('click', () => {
       sitePagesModal = sitePagesModal || createChurchSitePagesModal({ supabase, tenantId, churchSlug: links.slug });
       sitePagesModal.open();
