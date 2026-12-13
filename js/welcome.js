@@ -16,8 +16,11 @@
 // visit, about, pastors, ministries, give) join the page in their place;
 // hidden ones are never sent here. Program, sermons and events stay
 // automatic.
-// Design (saas sql/185): the church's chosen design (church.theme) restyles
-// the page drawn below in Classic colours (js/utils/siteThemes.js).
+// Look (saas sql/185-186): the church's template (church.layout: welcome,
+// cinematic, minimal, bulletin, bold) decides the layout and section order
+// (see the layouts near render()); its colours (church.theme) and text
+// size (church.text_size) restyle the page drawn below in Classic colours
+// (js/utils/siteThemes.js).
 import { supabase } from './supabaseClient.js';
 import { churchBody, installChurchLinks, rememberDomainChurch } from './churchContext.js';
 import { fetchLiveStatus } from './liveStatus.js';
@@ -25,7 +28,7 @@ import { serviceState, formatServiceTime, slotFor, placeLabel } from './liveSche
 import { clipPageUrl } from './utils/videoClip.js';
 import { renderRichText } from './utils/richText.js';
 import { isHttpsUrl } from './utils/siteSections.js';
-import { applyTheme, applyThemeChrome } from './utils/siteThemes.js';
+import { applyTheme, applyThemeChrome, LAYOUT_KEYS } from './utils/siteThemes.js';
 
 const LANG_KEY = 'choir-hub-lang';
 const NAVY = '#0B1F3A';
@@ -57,7 +60,7 @@ const TEXT = {
     error: 'Could not load the latest information. Please try again later.',
     menu: 'Menu', home: 'Home', discover: 'Discover', backHome: 'Back to home',
     pageMissing: 'This page is not available.',
-    letUsKnow: 'Let us know you are coming', bookMeeting: 'Talk with a pastor', bookMeetingSub: 'Choose a time that suits you.', bookMeetingBtn: 'Book a meeting', giveOnline: 'Give online',
+    planVisit: 'Plan your visit', joinUs: 'Join us this week', letUsKnow: 'Let us know you are coming', bookMeeting: 'Talk with a pastor', bookMeetingSub: 'Choose a time that suits you.', bookMeetingBtn: 'Book a meeting', giveOnline: 'Give online',
   },
   fr: {
     kicker: '', title: 'Bienvenue à la maison.',
@@ -83,7 +86,7 @@ const TEXT = {
     error: 'Impossible de charger les dernières informations. Réessayez plus tard.',
     menu: 'Menu', home: 'Accueil', discover: 'Découvrir', backHome: "Retour à l'accueil",
     pageMissing: "Cette page n'est pas disponible.",
-    letUsKnow: 'Dites-nous que vous venez', bookMeeting: 'Parler avec un pasteur', bookMeetingSub: 'Choisissez le moment qui vous convient.', bookMeetingBtn: 'Prendre rendez-vous', giveOnline: 'Donner en ligne',
+    planVisit: 'Préparer ma visite', joinUs: 'Joignez-vous à nous cette semaine', letUsKnow: 'Dites-nous que vous venez', bookMeeting: 'Parler avec un pasteur', bookMeetingSub: 'Choisissez le moment qui vous convient.', bookMeetingBtn: 'Prendre rendez-vous', giveOnline: 'Donner en ligne',
   },
 };
 
@@ -511,7 +514,7 @@ function ministriesSection() {
   const c = section('ministries');
   if (!c) return '';
   const list = items(c).filter((i) => i.name);
-  return `<section class="mt-10 lg:mt-20" style="background:${NAVY}">
+  return `<section class="band mt-10 lg:mt-20" style="background:${NAVY}">
     <div class="wrap px-5 py-10 lg:py-20 flex flex-col gap-5 lg:gap-8">
       <div class="flex flex-col gap-2 lg:max-w-[640px]">
         ${c.heading ? `<h2 class="m-0 text-[26px] lg:text-[40px] leading-tight font-bold text-white" style="font-family:Fraunces,Georgia,serif">${esc(c.heading)}</h2>` : ''}
@@ -585,19 +588,217 @@ function bottomBar() {
 }
 
 // ---------- render ----------
-// The church's design: from the portal once loaded, else the one this tab
-// saw last (so a reload doesn't flash the Classic colours).
-const THEME_KEY = `cop-site-theme:${location.hostname}:${new URLSearchParams(location.search).get('church') || ''}`;
-function themeKey() {
-  const k = data?.church?.theme;
-  if (k) { try { sessionStorage.setItem(THEME_KEY, k); } catch { /* storage blocked */ } return k; }
-  try { return sessionStorage.getItem(THEME_KEY) || 'classic'; } catch { return 'classic'; }
+// The church's look (template, colours, text size): from the portal once
+// loaded, else what this tab saw last (so a reload doesn't flash another
+// look).
+const LOOK_KEY = `cop-site-look:${location.hostname}:${new URLSearchParams(location.search).get('church') || ''}`;
+function look() {
+  const c = data?.church;
+  if (c) {
+    const l = { theme: c.theme || 'classic', layout: LAYOUT_KEYS.includes(c.layout) ? c.layout : 'welcome', textSize: c.text_size || 'standard' };
+    try { sessionStorage.setItem(LOOK_KEY, JSON.stringify(l)); } catch { /* storage blocked */ }
+    return l;
+  }
+  try { const l = JSON.parse(sessionStorage.getItem(LOOK_KEY) || 'null'); if (l && LAYOUT_KEYS.includes(l.layout)) return l; } catch { /* none */ }
+  return { theme: 'classic', layout: 'welcome', textSize: 'standard' };
 }
-const themed = (html) => applyTheme(html, themeKey());
+const themed = (html) => { const l = look(); return applyTheme(html, l.theme, { layout: l.layout }); };
 let chromeFor = null;
 function themeChrome() {
-  const k = themeKey();
-  if (k !== chromeFor) { chromeFor = k; applyThemeChrome(k); }
+  const l = look();
+  const k = `${l.theme}|${l.layout}|${l.textSize}`;
+  if (k !== chromeFor) { chromeFor = k; applyThemeChrome(l.theme, l); }
+}
+
+// ---------- templates (saas sql/186) ----------
+// Every template shows the same content; only the layout and the order
+// change. Sections the church hasn't shown, and empty lists, draw nothing.
+const visitHref = () => (section('visit') ? '#visit' : `guest-checkin.html?d=${todayLocal()}`);
+const heroText = () => ({ heading: section('hero')?.heading || tx('title'), text: section('hero')?.text || tx('intro'), photo: isHttpsUrl(section('hero')?.photo_url) ? section('hero').photo_url : '' });
+const btn = (href, label, kind) => {
+  const k = {
+    gold: `background:${GOLD};color:${NAVY}`,
+    navy: `background:${NAVY};color:#ffffff`,
+    ghost: 'background:rgba(255,255,255,.08);color:#ffffff;border:1.5px solid rgba(255,255,255,.45)',
+    line: `background:transparent;color:${NAVY};border:1.5px solid ${NAVY}`,
+  }[kind];
+  return `<a href="${attr(href)}" class="h-[52px] px-6 rounded-[14px] font-bold text-[15px] inline-flex items-center justify-center" style="${k}">${esc(label)}</a>`;
+};
+
+// Cinematic: a full-screen photo with a large centred welcome and three
+// buttons, then the content in wide bands.
+function cinematicHero(church) {
+  if (liveState?.live && liveState.video_id) return hero(church);
+  const h = heroText();
+  return `<section class="relative overflow-hidden min-h-[82vh] lg:min-h-[90vh] flex items-center justify-center text-center" style="background:${NAVY}">
+    ${h.photo ? `<img src="${attr(h.photo)}" alt="" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()"><span class="absolute inset-0" style="background:linear-gradient(to bottom, rgba(11,31,58,.55), rgba(11,31,58,.88))"></span>`
+    : '<span class="absolute inset-0" style="background:radial-gradient(ellipse at 50% 20%, #13294A 0%, #0B1F3A 70%)"></span>'}
+    <div class="relative px-6 py-16 max-w-[980px] flex flex-col items-center gap-5">
+      <p class="m-0 text-xs lg:text-sm font-semibold tracking-[2px] uppercase" style="color:${GOLD}">${esc(church?.name || '')}</p>
+      <h1 class="m-0 text-[42px] sm:text-[60px] lg:text-[92px] leading-[1.02] text-white font-bold" style="font-family:Fraunces,Georgia,serif">${esc(h.heading)}</h1>
+      <p class="m-0 text-[16px] lg:text-[21px] leading-relaxed max-w-[660px]" style="color:#DCE3EE">${esc(h.text)}</p>
+      <div class="flex flex-wrap justify-center gap-3 pt-3">
+        ${btn(visitHref(), tx('planVisit'), 'gold')}
+        ${liveState?.configured ? btn('live.html', tx('watchLive'), 'ghost') : ''}
+        ${btn('give.html', tx('give'), 'ghost')}
+      </div>
+      ${liveState?.configured ? `<div class="pt-2 text-sm" style="color:#C9D2E3">${scheduleLine()}</div>` : ''}
+    </div>
+  </section>`;
+}
+function liveBand() {
+  const card = heroLiveCard();
+  if (!card || liveState?.live) return '';
+  return `<section class="band mt-10 lg:mt-20" style="background:${NAVY}">
+    <div class="wrap px-5 py-10 lg:py-16 lg:grid lg:grid-cols-2 lg:gap-12 lg:items-center flex flex-col gap-5">
+      <h2 class="m-0 text-[28px] lg:text-[44px] leading-tight font-bold text-white" style="font-family:Fraunces,Georgia,serif">${esc(tx('joinUs'))}</h2>
+      <div data-el="live-card">${card}</div>
+    </div>
+  </section>`;
+}
+
+// Minimal: a light header, a large left-aligned title on white, plain
+// text links, square corners (siteThemes.js) and lots of space.
+function lightHeader(html) {
+  return html.replace(`<header style="background:${NAVY}" class="wrap`, `<header style="background:#ffffff" class="wrap border-b border-[#E6E1D6]`)
+    .replace(`style="background:${NAVY}" class="wrap border-t border-white/15"`, 'style="background:#ffffff" class="wrap border-t border-[#E6E1D6]"')
+    .replace(/text-white hover:text-\[#E0B654\]/g, 'text-[#1B2433] hover:text-[#0B1F3A]')
+    .replace(/flex items-center text-\[#E0B654\]/g, 'flex items-center text-[#0B1F3A] underline')
+    .replace(/border-white\/10 text-\[#E0B654\]/g, 'border-[#E6E1D6] text-[#0B1F3A] underline')
+    .replace(/border-white\/35 text-white/g, 'border-[#E6E1D6] text-[#1B2433]')
+    .replace(/bg-white\/10 text-white/g, 'bg-[#EEF2F8] text-[#0B1F3A]')
+    .replace(/border-white\/10 text-white/g, 'border-[#E6E1D6] text-[#1B2433]')
+    .replace('class="bg-white rounded-xl px-2.5 py-1.5 flex items-center"', 'class="rounded-xl py-1.5 flex items-center"');
+}
+function minimalHero(church) {
+  if (liveState?.live && liveState.video_id) return hero(church);
+  const h = heroText();
+  const link = (href, label) => `<a href="${attr(href)}" class="h-11 inline-flex items-center gap-2 text-[16px] font-semibold border-b-2" style="color:${NAVY};border-color:${GOLD}">${esc(label)}</a>`;
+  return `<section class="wrap px-5 pt-12 pb-8 lg:pt-28 lg:pb-16 bg-white flex flex-col gap-5">
+    <p class="m-0 text-sm font-semibold text-[#5B6475]">${esc(church?.name || '')}</p>
+    <h1 class="m-0 text-[42px] lg:text-[84px] leading-[1.03] font-bold max-w-[920px]" style="font-family:Fraunces,Georgia,serif;color:${NAVY}">${esc(h.heading)}</h1>
+    <p class="m-0 text-[17px] lg:text-[20px] leading-relaxed text-[#3B4555] max-w-[620px]">${esc(h.text)}</p>
+    <div class="flex flex-wrap gap-x-8 gap-y-2 pt-2">
+      ${link(visitHref(), tx('planVisit'))}
+      ${liveState?.configured ? link('live.html', tx('watchLive')) : ''}
+      ${link('give.html', tx('give'))}
+    </div>
+    ${h.photo ? `<img src="${attr(h.photo)}" alt="" class="mt-6 w-full aspect-[16/9] lg:aspect-[21/9] object-cover" onerror="this.remove()">` : ''}
+    ${liveState?.configured && !liveState.live ? `<div class="mt-4 lg:max-w-[480px]" data-el="live-card">${heroLiveCard()}</div>` : ''}
+  </section>`;
+}
+
+// Bulletin: two columns on a computer. Left: the key facts always in view
+// (welcome, next live, times, address, quick links). Right: the news.
+function bulletinAside(church) {
+  const h = heroText();
+  const c = section('times');
+  const times = (c ? items(c) : []).filter((i) => i.label || i.value);
+  const tel = church?.phone ? church.phone.replace(/[^\d+]/g, '') : '';
+  const quick = [
+    [`guest-checkin.html?d=${todayLocal()}`, 'userPlus', tx('newHere')], ['give.html', 'heart', tx('give')],
+    ['prayer.html', 'prayer', tx('prayer')], ['booking.html', 'calendar', tx('pastor')], ['register.html', 'pen', tx('member')],
+  ];
+  return `<aside class="flex flex-col gap-4 lg:sticky lg:top-4">
+    <div class="rounded-2xl p-5 flex flex-col gap-2" style="background:${NAVY}">
+      <h1 class="m-0 text-[26px] lg:text-[30px] leading-tight font-bold text-white" style="font-family:Fraunces,Georgia,serif">${esc(h.heading)}</h1>
+      <p class="m-0 text-[14.5px] leading-relaxed" style="color:#C9D2E3">${esc(h.text)}</p>
+    </div>
+    ${liveState?.configured ? `<div data-el="live-card">${heroLiveCard()}</div>` : ''}
+    ${times.length ? `<div class="bg-white border border-[#E6E1D6] rounded-2xl p-5 flex flex-col gap-3">
+      <p class="m-0 text-xs font-bold tracking-[1.5px] uppercase text-[#5B6475]">${esc(c.heading || '')}</p>
+      ${times.map((i) => `<div class="flex justify-between gap-3 text-[14.5px]"><span class="text-[#5B6475]">${esc(i.label)}</span><span class="font-bold text-[#1B2433] text-right">${esc(i.value)}</span></div>`).join('')}
+    </div>` : ''}
+    ${church?.address ? `<div class="bg-white border border-[#E6E1D6] rounded-2xl p-5 flex flex-col gap-2">
+      <span class="font-bold text-[15px] text-[#1B2433]">${esc(church.address)}</span>
+      ${church.phone || church.email ? `<span class="text-sm text-[#5B6475]">${esc([church.phone, church.email].filter(Boolean).join(' · '))}</span>` : ''}
+      <div class="flex gap-2 pt-1">
+        <a href="https://maps.google.com/?q=${encodeURIComponent(church.address)}" target="_blank" rel="noopener" class="h-11 px-4 rounded-xl text-white text-sm font-semibold flex items-center" style="background:${NAVY}">${esc(tx('directions'))}</a>
+        ${tel ? `<a href="tel:${attr(tel)}" class="h-11 px-4 rounded-xl text-sm font-semibold flex items-center" style="background:#EEF2F8;color:${NAVY}">${esc(tx('call'))}</a>` : ''}
+      </div>
+    </div>` : ''}
+    <nav aria-label="${attr(tx('helpTitle'))}" class="bg-white border border-[#E6E1D6] rounded-2xl p-2 flex flex-col">
+      ${quick.map(([href, ic, label]) => `<a href="${attr(href)}" class="h-12 px-3 rounded-xl flex items-center gap-3 text-[15px] font-semibold text-[#1B2433] hover:bg-[#EEF2F8]"><span style="color:${NAVY}">${icon(ic, 18)}</span>${esc(label)}</a>`).join('')}
+    </nav>
+  </aside>`;
+}
+function bulletinBanner() {
+  const h = heroText();
+  if (!h.photo) return '';
+  return `<section class="wrap"><img src="${attr(h.photo)}" alt="" class="w-full aspect-[16/9] object-cover rounded-2xl" onerror="this.remove()"></section>`;
+}
+
+// Bold: big colour blocks, huge titles, large action tiles, sermon first.
+function boldHero(church) {
+  if (liveState?.live && liveState.video_id) return hero(church);
+  const h = heroText();
+  return `<section style="background:${GOLD}">
+    <div class="wrap px-5 py-12 lg:py-24 flex flex-col gap-8 lg:grid lg:grid-cols-[1.35fr_1fr] lg:gap-14 lg:items-end">
+      <div class="flex flex-col gap-4">
+        <p class="m-0 text-sm font-bold tracking-[2px] uppercase" style="color:${NAVY}">${esc(church?.name || '')}</p>
+        <h1 class="m-0 text-[48px] sm:text-[68px] lg:text-[104px] leading-[.95] font-extrabold tracking-tight" style="font-family:Fraunces,Georgia,serif;color:${NAVY}">${esc(h.heading)}</h1>
+        <p class="m-0 text-[17px] lg:text-[20px] leading-relaxed max-w-[560px] text-[#2a2410]">${esc(h.text)}</p>
+        <div class="flex flex-wrap gap-3 pt-1">${btn(visitHref(), tx('planVisit'), 'navy')}${btn('give.html', tx('give'), 'line')}</div>
+      </div>
+      ${h.photo ? `<img src="${attr(h.photo)}" alt="" class="w-full aspect-[4/5] lg:aspect-[4/5] object-cover rounded-3xl" onerror="this.remove()">`
+    : (liveState?.configured ? `<div data-el="live-card">${heroLiveCard()}</div>` : '')}
+    </div>
+  </section>`;
+}
+function boldTiles() {
+  const tiles = [
+    [visitHref(), 'userPlus', tx('newHere'), tx('planVisit')],
+    liveState?.configured ? ['live.html', 'video', tx('watchLive'), tx('watchLiveSub')] : null,
+    ['prayer.html', 'prayer', tx('prayer'), tx('prayerSub')],
+    ['booking.html', 'calendar', tx('pastor'), tx('pastorSub')],
+    ['register.html', 'pen', tx('member'), tx('memberSub')],
+    ['give.html', 'heart', tx('give'), tx('giveOnline')],
+  ].filter(Boolean);
+  return `<section class="wrap px-5 pt-8 lg:pt-14">
+    <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 lg:gap-5">
+      ${tiles.map(([href, ic, title, sub], i) => {
+    const gold = i % 3 === 1;
+    return `<a href="${attr(href)}" class="rounded-3xl p-5 lg:p-8 min-h-[140px] lg:min-h-[190px] flex flex-col justify-between gap-4" style="background:${gold ? GOLD : NAVY}">
+          <span style="color:${gold ? NAVY : GOLD}">${icon(ic, 30)}</span>
+          <span class="flex flex-col gap-1"><span class="text-[19px] lg:text-[26px] font-extrabold leading-tight" style="font-family:Fraunces,Georgia,serif;color:${gold ? NAVY : '#ffffff'}">${esc(title)}</span>
+          <span class="text-[13px] lg:text-[15px]" style="color:${gold ? '#2a2410' : '#C9D2E3'}">${esc(sub)}</span></span>
+        </a>`;
+  }).join('')}
+    </div>
+  </section>`;
+}
+
+function homeBody(church) {
+  const layout = look().layout;
+  const rest = () => discoverSection() + programSection() + eventsSection();
+  if (layout === 'cinematic') {
+    return header(church) + cinematicHero(church) + timesSection() + (data
+      ? visitSection(church) + aboutSection() + liveBand() + sermonSection() + ministriesSection() + leadersSection() + rest() + giveSection() + findUs(church)
+      : '');
+  }
+  if (layout === 'minimal') {
+    return lightHeader(header(church)) + minimalHero(church) + timesSection() + (data
+      ? visitSection(church) + aboutSection() + sermonSection() + eventsSection() + programSection() + leadersSection() + ministriesSection() + discoverSection() + giveSection() + findUs(church)
+      : '');
+  }
+  if (layout === 'bulletin') {
+    if (liveState?.live && liveState.video_id) return header(church) + hero(church) + (data ? visitSection(church) + sermonSection() + rest() + findUs(church) : '');
+    return header(church) + `<div class="wrap px-5 pt-6 lg:pt-10 flex flex-col gap-6 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-10 lg:items-start">
+      ${bulletinAside(church)}
+      <div class="in-col flex flex-col min-w-0">${data
+    ? bulletinBanner() + visitSection(church) + sermonSection() + programSection() + eventsSection() + aboutSection() + leadersSection() + ministriesSection() + discoverSection() + giveSection()
+    : ''}</div>
+    </div>`;
+  }
+  if (layout === 'bold') {
+    return header(church) + boldHero(church) + timesSection() + boldTiles() + (data
+      ? sermonSection() + aboutSection() + ministriesSection() + visitSection(church) + eventsSection() + programSection() + leadersSection() + discoverSection() + giveSection() + findUs(church)
+      : '');
+  }
+  return header(church) + hero(church) + timesSection() + mainActions() + helpGrid() + (data
+    ? visitSection(church) + aboutSection() + leadersSection() + ministriesSection()
+      + discoverSection() + programSection() + sermonSection() + eventsSection() + giveSection() + findUs(church)
+    : '');
 }
 
 function render() {
@@ -606,19 +807,14 @@ function render() {
   const church = data?.church || { name: '' };
   if (PAGE_SLUG) {
     themeChrome();
-    root.innerHTML = themed(header(church) + pageView() + (data ? findUs(church) : '') + footer());
+    root.innerHTML = themed((look().layout === 'minimal' ? lightHeader(header(church)) : header(church)) + pageView() + (data ? findUs(church) : '') + footer());
     document.getElementById('welcome-bar').innerHTML = themed(bottomBar());
     if (data?.page) document.title = `${data.page.title} · ${church.name || ''}`;
     bind();
     return;
   }
-  let body = header(church) + hero(church) + timesSection() + mainActions() + helpGrid();
-  if (data) {
-    body += visitSection(church) + aboutSection() + leadersSection() + ministriesSection()
-      + discoverSection() + programSection() + sermonSection() + eventsSection() + giveSection() + findUs(church);
-  } else {
-    body += `<p class="px-5 pt-8 text-sm text-[#5B6475]">${loading ? '…' : esc(tx('error'))}</p>`;
-  }
+  let body = homeBody(church);
+  if (!data) body += `<p class="px-5 pt-8 text-sm text-[#5B6475]">${loading ? '…' : esc(tx('error'))}</p>`;
   body += footer();
   themeChrome();
   root.innerHTML = themed(body);

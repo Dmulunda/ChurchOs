@@ -8,7 +8,7 @@
 // a fixed list of public fields. No people, no member data, no internal
 // events. What is public:
 //   * church name, logo, address/email/phone, social links and website
-//     design (saas sql/185) from its tenants row
+//     template, colours and text size (saas sql/185-186) from its tenants row
 //   * the church program for the next 8 weeks (title, description, date,
 //     special flag, flyer)
 //   * events with visibility 'public' that are not cancelled and not over
@@ -101,6 +101,8 @@ Deno.serve(async (req) => {
       slug: tenant.slug,
       custom_domain: tenant.custom_domain || null,
       theme: tenant.site_theme || 'classic',
+      layout: tenant.site_layout || 'welcome',
+      text_size: tenant.site_text_size || 'standard',
       logo_url: branding.data?.logo_url || null,
       address: branding.data?.address || null,
       email: branding.data?.email || null,
