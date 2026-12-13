@@ -21,6 +21,11 @@
 // (see the layouts near render()); its colours (church.theme) and text
 // size (church.text_size) restyle the page drawn below in Classic colours
 // (js/utils/siteThemes.js).
+// Preview (welcome.html?preview=1 inside the website editor's frame,
+// components/churchSiteSectionsModal.js): the editor sends the look and
+// the text of every section by postMessage (same origin only), and the
+// page draws those instead of the published ones, with a "Preview" band.
+// Links don't navigate there.
 import { supabase } from './supabaseClient.js';
 import { churchBody, installChurchLinks, rememberDomainChurch } from './churchContext.js';
 import { fetchLiveStatus } from './liveStatus.js';
@@ -60,7 +65,7 @@ const TEXT = {
     error: 'Could not load the latest information. Please try again later.',
     menu: 'Menu', home: 'Home', discover: 'Discover', backHome: 'Back to home',
     pageMissing: 'This page is not available.',
-    planVisit: 'Plan your visit', joinUs: 'Join us this week', letUsKnow: 'Let us know you are coming', bookMeeting: 'Talk with a pastor', bookMeetingSub: 'Choose a time that suits you.', bookMeetingBtn: 'Book a meeting', giveOnline: 'Give online',
+    previewBand: 'Preview: only you see this. Text in [brackets] is sample text.', planVisit: 'Plan your visit', joinUs: 'Join us this week', letUsKnow: 'Let us know you are coming', bookMeeting: 'Talk with a pastor', bookMeetingSub: 'Choose a time that suits you.', bookMeetingBtn: 'Book a meeting', giveOnline: 'Give online',
   },
   fr: {
     kicker: '', title: 'Bienvenue à la maison.',
@@ -86,7 +91,7 @@ const TEXT = {
     error: 'Impossible de charger les dernières informations. Réessayez plus tard.',
     menu: 'Menu', home: 'Accueil', discover: 'Découvrir', backHome: "Retour à l'accueil",
     pageMissing: "Cette page n'est pas disponible.",
-    planVisit: 'Préparer ma visite', joinUs: 'Joignez-vous à nous cette semaine', letUsKnow: 'Dites-nous que vous venez', bookMeeting: 'Parler avec un pasteur', bookMeetingSub: 'Choisissez le moment qui vous convient.', bookMeetingBtn: 'Prendre rendez-vous', giveOnline: 'Donner en ligne',
+    previewBand: 'Aperçu : vous seul le voyez. Le texte entre [crochets] est un exemple.', planVisit: 'Préparer ma visite', joinUs: 'Joignez-vous à nous cette semaine', letUsKnow: 'Dites-nous que vous venez', bookMeeting: 'Parler avec un pasteur', bookMeetingSub: 'Choisissez le moment qui vous convient.', bookMeetingBtn: 'Prendre rendez-vous', giveOnline: 'Donner en ligne',
   },
 };
 
@@ -431,8 +436,10 @@ function eventsSection() {
 }
 
 // ---------- website template sections (saas sql/184) ----------
+const PREVIEW = new URLSearchParams(location.search).get('preview') === '1' && window.parent !== window;
+let preview = null; // { look, sections } from the editor
 function section(key) {
-  const c = data?.sections?.[key];
+  const c = (preview ? preview.sections : data?.sections)?.[key];
   return c && typeof c === 'object' ? c : null;
 }
 const items = (c) => (Array.isArray(c?.items) ? c.items.filter((i) => i && typeof i === 'object') : []);
@@ -593,6 +600,10 @@ function bottomBar() {
 // look).
 const LOOK_KEY = `cop-site-look:${location.hostname}:${new URLSearchParams(location.search).get('church') || ''}`;
 function look() {
+  if (preview?.look) {
+    const p = preview.look;
+    return { theme: p.theme || 'classic', layout: LAYOUT_KEYS.includes(p.layout) ? p.layout : 'welcome', textSize: p.textSize || 'standard' };
+  }
   const c = data?.church;
   if (c) {
     const l = { theme: c.theme || 'classic', layout: LAYOUT_KEYS.includes(c.layout) ? c.layout : 'welcome', textSize: c.text_size || 'standard' };
@@ -801,6 +812,11 @@ function homeBody(church) {
     : '');
 }
 
+function previewBand() {
+  if (!PREVIEW) return '';
+  return `<div class="sticky top-0 z-50 px-4 py-2 text-center text-[13px] font-semibold" style="background:#4338CA;color:#ffffff">${esc(tx('previewBand'))}</div>`;
+}
+
 function render() {
   document.documentElement.lang = lang;
   const root = document.getElementById('welcome-root');
@@ -813,7 +829,7 @@ function render() {
     bind();
     return;
   }
-  let body = homeBody(church);
+  let body = previewBand() + homeBody(church);
   if (!data) body += `<p class="px-5 pt-8 text-sm text-[#5B6475]">${loading ? '…' : esc(tx('error'))}</p>`;
   body += footer();
   themeChrome();
@@ -871,6 +887,19 @@ async function checkLive() {
 }
 
 async function main() {
+  if (PREVIEW) {
+    window.addEventListener('message', (e) => {
+      if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'cop-site-preview') return;
+      preview = { look: e.data.look || null, sections: e.data.sections && typeof e.data.sections === 'object' ? e.data.sections : {} };
+      render();
+    });
+    // A preview is for looking: links don't leave it (anchors still scroll).
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest?.('a[href]');
+      if (a && !a.getAttribute('href').startsWith('#')) e.preventDefault();
+    }, true);
+    window.parent.postMessage({ type: 'cop-site-preview-ready' }, location.origin);
+  }
   installChurchLinks();
   render();
   const portal = supabase.functions.invoke('public-portal', { body: { ...churchBody(), ...(PAGE_SLUG ? { page: PAGE_SLUG } : {}) } })

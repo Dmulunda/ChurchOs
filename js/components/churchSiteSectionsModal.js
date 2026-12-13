@@ -11,6 +11,13 @@
 // five templates (layout and section order, tenants.site_layout, saas
 // sql/186), one of five colour sets (tenants.site_theme, sql/185) and a
 // text size (tenants.site_text_size). js/utils/siteThemes.js.
+// Live preview: beside the controls, the church's real website
+// (welcome.html?preview=1) in a frame, drawn with the chosen template,
+// colours and text size and with EVERY section -- saved text, the text
+// being typed, or the sample text -- so the admin sees the result before
+// saving or showing anything. The section text goes to the frame by
+// postMessage (same origin only); nothing hidden is ever served to
+// visitors.
 import { t, getLang } from '../i18n.js';
 import { confirmDialog } from './confirmDialog.js';
 import { resizeToJpeg, publicPageUrl } from './churchSitePagesModal.js';
@@ -42,14 +49,26 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
   const root = document.createElement('div');
   root.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4';
   root.innerHTML = `
-    <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="site-sections-title">
-      <div class="flex items-center justify-between mb-1">
-        <h2 id="site-sections-title" class="text-xl font-bold">${t('sections.title')}</h2>
-        <button type="button" data-action="close" aria-label="${attr(t('common.close'))}" class="text-slate-400 hover:text-slate-600 text-2xl leading-none w-11 h-11">&times;</button>
+    <div class="bg-white rounded-xl shadow-xl w-full max-w-[1500px] h-[94vh] flex flex-col lg:flex-row overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="site-sections-title">
+      <div class="lg:w-[560px] lg:shrink-0 overflow-y-auto p-6 border-b lg:border-b-0 lg:border-r border-slate-200 max-h-[55vh] lg:max-h-none">
+        <div class="flex items-center justify-between mb-1">
+          <h2 id="site-sections-title" class="text-xl font-bold">${t('sections.title')}</h2>
+          <button type="button" data-action="close" aria-label="${attr(t('common.close'))}" class="text-slate-400 hover:text-slate-600 text-2xl leading-none w-11 h-11">&times;</button>
+        </div>
+        <p class="text-sm text-slate-500 mb-4">${t('sections.intro')}</p>
+        <div data-el="body"></div>
+        <p data-el="status" class="text-sm mt-3" role="status"></p>
       </div>
-      <p class="text-sm text-slate-500 mb-4">${t('sections.intro')}</p>
-      <div data-el="body"></div>
-      <p data-el="status" class="text-sm mt-3" role="status"></p>
+      <div class="flex-1 min-w-0 min-h-0 flex flex-col bg-slate-100">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-slate-200 bg-white">
+          <span class="text-sm font-semibold text-slate-700">${t('sections.previewTitle')} <span class="font-normal text-slate-500">${t('sections.previewNote')}</span></span>
+          <div class="flex gap-1" role="group" aria-label="${attr(t('sections.previewTitle'))}">
+            <button type="button" data-device="desktop" aria-pressed="true" class="h-10 px-3 rounded-lg text-sm font-semibold">${t('sections.previewComputer')}</button>
+            <button type="button" data-device="phone" aria-pressed="false" class="h-10 px-3 rounded-lg text-sm font-semibold">${t('sections.previewPhone')}</button>
+          </div>
+        </div>
+        <div data-el="stage" class="flex-1 min-h-[320px] overflow-hidden relative flex justify-center"></div>
+      </div>
     </div>
   `;
   document.body.appendChild(root);
@@ -61,6 +80,65 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
   let theme = 'classic';
   let layout = 'welcome';
   let textSize = 'standard';
+
+  // ---------- live preview ----------
+  const stageEl = root.querySelector('[data-el="stage"]');
+  let device = 'desktop';
+  let frame = null;
+  let frameReady = false;
+  let previewTimer = null;
+
+  function previewPayload() {
+    const sections = {};
+    for (const key of SECTION_KEYS) {
+      sections[key] = editing?.key === key ? cleanContent(key, editing.content)
+        : rows[key] ? rows[key].content : sampleContent(key, getLang());
+    }
+    return { type: 'cop-site-preview', look: { theme, layout, textSize }, sections };
+  }
+  function pushPreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      if (frame && frameReady) frame.contentWindow.postMessage(previewPayload(), location.origin);
+    }, 150);
+  }
+  function fitFrame() {
+    if (!frame) return;
+    const w = stageEl.clientWidth;
+    const h = stageEl.clientHeight;
+    const base = device === 'desktop' ? 1280 : 390;
+    const scale = device === 'desktop' ? Math.min(1, w / base) : Math.min(1, (w - 24) / base);
+    frame.style.width = `${base}px`;
+    frame.style.height = `${Math.max(200, (h - (device === 'phone' ? 24 : 0)) / scale)}px`;
+    frame.style.left = '50%';
+    frame.style.transformOrigin = 'top center';
+    frame.style.transform = `translateX(-50%) scale(${scale})`;
+    frame.style.marginTop = device === 'phone' ? '12px' : '0';
+  }
+  function mountPreview() {
+    if (frame || !churchSlug) return;
+    frame = document.createElement('iframe');
+    frame.title = t('sections.previewTitle');
+    frame.className = 'absolute top-0 border-0 bg-white origin-top shadow';
+    frame.src = new URL(`welcome.html?church=${encodeURIComponent(churchSlug)}&preview=1`, location.href).href;
+    stageEl.appendChild(frame);
+    fitFrame();
+  }
+  window.addEventListener('message', (e) => {
+    if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
+    if (e.data?.type === 'cop-site-preview-ready') { frameReady = true; pushPreview(); }
+  });
+  new ResizeObserver(fitFrame).observe(stageEl);
+  root.querySelectorAll('[data-device]').forEach((b) => b.addEventListener('click', () => {
+    device = b.dataset.device;
+    root.querySelectorAll('[data-device]').forEach((x) => {
+      const on = x.dataset.device === device;
+      x.setAttribute('aria-pressed', String(on));
+      x.className = `h-10 px-3 rounded-lg text-sm font-semibold ${on ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`;
+    });
+    fitFrame();
+  }));
+  root.querySelector('[data-device="desktop"]').click();
 
   root.querySelectorAll('[data-action="close"]').forEach((b) => b.addEventListener('click', tryClose));
   root.addEventListener('click', (e) => { if (e.target === root) tryClose(); });
@@ -167,6 +245,7 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
     bodyEl.querySelectorAll('[data-size]').forEach((b) => b.addEventListener('click', () => saveLook('site_text_size', b.dataset.size)));
     bodyEl.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEditor(b.dataset.edit)));
     bodyEl.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => setVisible(b.dataset.show, true)));
+    pushPreview();
     bodyEl.querySelectorAll('[data-hide]').forEach((b) => b.addEventListener('click', () => setVisible(b.dataset.hide, false)));
   }
 
@@ -266,9 +345,11 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
     `;
 
     bodyEl.querySelector('[data-action="back"]').addEventListener('click', backToList);
+    pushPreview();
     bodyEl.querySelectorAll('[data-path]').forEach((el) => el.addEventListener('input', () => {
       setPath(editing.content, el.dataset.path, el.value);
       refreshButtons();
+      pushPreview();
     }));
     bodyEl.querySelectorAll('[data-photo]').forEach((el) => el.addEventListener('change', async () => {
       const url = await uploadPhoto(el.files?.[0]);
@@ -368,6 +449,8 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
   function open() {
     root.classList.remove('hidden');
     root.classList.add('flex');
+    mountPreview();
+    requestAnimationFrame(fitFrame);
     setStatus('');
     load();
   }
