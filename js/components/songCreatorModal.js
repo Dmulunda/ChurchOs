@@ -3,8 +3,13 @@
 // audio/video directly (stored in the "song-tracks" Supabase Storage
 // bucket) for the lead track, per-part rehearsal tracks, and a video
 // file, instead of needing an already-hosted URL for each.
+// Chord chart: a ChordPro box (chords in [brackets] in the lyrics) that
+// can be filled from a file downloaded from CCLI SongSelect, which also
+// fills the title, key, credits and -- on request or when empty -- the
+// plain lyrics (js/utils/chordpro.js).
 import { searchLrclib, extractPlainLyrics } from '../utils/lrclib.js';
 import { splitLyricsIntoSlides } from '../utils/songSlides.js';
+import { parseSongFile, parseChordPro, toChordPro, toPlainLyrics, hasChords } from '../utils/chordpro.js';
 import { t, tn, getLang } from '../i18n.js';
 
 const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -60,6 +65,22 @@ export function createSongCreatorModal({ supabase, onCreated }) {
           </div>
         </div>
 
+        <div class="border border-indigo-100 rounded-lg p-3 bg-indigo-50/40">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span class="text-sm font-medium text-slate-700">${t('songCreator.songSelectTitle')}</span>
+            <label class="px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-sm font-medium cursor-pointer hover:bg-indigo-50">
+              ${t('songCreator.songSelectFile')}<input type="file" accept=".txt,.cho,.chopro,.chordpro,.crd,.pro,text/plain" data-el="songselect-file" class="sr-only">
+            </label>
+          </div>
+          <p class="text-xs text-slate-500 mb-2">${t('songCreator.songSelectHint')}</p>
+          <div class="grid sm:grid-cols-3 gap-2">
+            <input type="text" name="authors" maxlength="500" placeholder="${t('songCreator.authors')}" class="border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            <input type="text" name="ccli_number" inputmode="numeric" maxlength="10" placeholder="${t('songCreator.ccliNumber')}" class="border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            <input type="text" name="copyright" maxlength="500" placeholder="${t('songCreator.copyright')}" class="border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+          </div>
+          <p data-el="songselect-status" class="text-xs mt-1"></p>
+        </div>
+
         <div>
           <label class="block text-sm font-medium text-slate-600 mb-1">${t('songCreator.youtubeUrl')}</label>
           <input type="url" name="youtube_url" placeholder="https://www.youtube.com/watch?v=…" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
@@ -113,6 +134,15 @@ export function createSongCreatorModal({ supabase, onCreated }) {
           <div data-el="slide-preview" class="mt-2 flex flex-wrap gap-2"></div>
         </div>
 
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <label class="block text-sm font-medium text-slate-600">${t('songCreator.chordChart')}</label>
+            <button type="button" data-action="lyrics-from-chords" class="px-3 py-1 rounded-lg text-sm font-medium bg-slate-100 text-slate-700 hover:bg-slate-200">${t('songCreator.lyricsFromChords')}</button>
+          </div>
+          <textarea name="chordpro" rows="8" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono text-sm" placeholder="${t('songCreator.chordChartPlaceholder')}"></textarea>
+          <p class="text-xs text-slate-500 mt-1">${t('songCreator.chordChartHint')}</p>
+        </div>
+
         <p data-el="form-status" class="text-sm"></p>
 
         <div class="flex justify-end gap-2 pt-2">
@@ -148,6 +178,36 @@ export function createSongCreatorModal({ supabase, onCreated }) {
   }
 
   lyricsInput.addEventListener('input', renderSlidePreview);
+
+  // ---- SongSelect file / chord chart ----
+  const songSelectStatus = root.querySelector('[data-el="songselect-status"]');
+  root.querySelector('[data-el="songselect-file"]').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const song = parseSongFile(await file.text());
+      const lyrics = toPlainLyrics(song);
+      if (!lyrics) throw new Error(t('songImport.noLyrics'));
+      if (song.title) form.elements.title.value = song.title;
+      if (song.key) form.elements.key.value = song.key;
+      if (song.authors || song.artist) form.elements.authors.value = song.authors || song.artist;
+      if (song.ccli) form.elements.ccli_number.value = song.ccli;
+      if (song.copyright) form.elements.copyright.value = song.copyright;
+      if (hasChords(song)) form.elements.chordpro.value = toChordPro(song);
+      lyricsInput.value = lyrics;
+      renderSlidePreview();
+      songSelectStatus.className = 'text-xs mt-1 text-emerald-700';
+      songSelectStatus.textContent = t('songCreator.songSelectLoaded', { title: song.title || file.name });
+    } catch (err) {
+      songSelectStatus.className = 'text-xs mt-1 text-rose-600';
+      songSelectStatus.textContent = t('songCreator.songSelectFailed', { message: err.message || '' });
+    }
+  });
+  root.querySelector('[data-action="lyrics-from-chords"]').addEventListener('click', () => {
+    const lyrics = toPlainLyrics(parseChordPro(form.elements.chordpro.value));
+    if (lyrics) { lyricsInput.value = lyrics; renderSlidePreview(); }
+  });
   const lrclibQueryInput = root.querySelector('[data-el="lrclib-query"]');
   const lrclibResultsEl = root.querySelector('[data-el="lrclib-results"]');
   const lrclibStatusEl = root.querySelector('[data-el="lrclib-status"]');
@@ -308,7 +368,17 @@ export function createSongCreatorModal({ supabase, onCreated }) {
       audio_alto_track: form.elements.audio_alto_track.value.trim() || null,
       audio_tenor_track: form.elements.audio_tenor_track.value.trim() || null,
       lyrics: form.elements.lyrics.value.trim() || null,
+      chordpro: form.elements.chordpro.value.trim() || null,
+      authors: form.elements.authors.value.trim() || null,
+      ccli_number: form.elements.ccli_number.value.replace(/\D/g, '') || null,
+      copyright: form.elements.copyright.value.trim() || null,
     };
+    // Tempo and time signature come from the chart's {tempo:}/{time:} tags.
+    if (payload.chordpro) {
+      const meta = parseChordPro(payload.chordpro);
+      payload.tempo = (meta.tempo || '').slice(0, 20) || null;
+      payload.time_signature = (meta.time || '').slice(0, 10) || null;
+    }
 
     if (!payload.title) {
       formStatusEl.textContent = t('songCreator.titleRequired');
@@ -358,7 +428,12 @@ export function createSongCreatorModal({ supabase, onCreated }) {
       form.elements.audio_alto_track.value = song.audio_alto_track || '';
       form.elements.audio_tenor_track.value = song.audio_tenor_track || '';
       form.elements.lyrics.value = song.lyrics || '';
+      form.elements.chordpro.value = song.chordpro || '';
+      form.elements.authors.value = song.authors || '';
+      form.elements.ccli_number.value = song.ccli_number || '';
+      form.elements.copyright.value = song.copyright || '';
     }
+    songSelectStatus.textContent = '';
     renderSlidePreview();
 
     root.classList.remove('hidden');

@@ -1,7 +1,11 @@
 // Song detail view: YouTube player alongside lyrics, plus rehearsal
-// audio filtered to the viewer's own voice part.
+// audio filtered to the viewer's own voice part. A song with a chord
+// chart (songs.chordpro, imported from SongSelect or typed) gets a
+// Chords tab (components/songChordChart.js: transpose, capo, print);
+// its credits (authors, copyright, CCLI number) show under the title.
 import { extractYouTubeId, loadYouTubeIframeAPI } from '../utils/youtube.js';
 import { confirmDialog } from './confirmDialog.js';
+import { mountChordChart } from './songChordChart.js';
 import { t, tn, voicePartLabel } from '../i18n.js';
 
 let playerInstanceCounter = 0;
@@ -30,10 +34,18 @@ export function renderSongDetail(container, song, { supabase, isAdmin, onBack, o
       ` : ''}
     </div>
 
-    <div class="flex items-baseline justify-between mb-4">
+    <div class="flex items-baseline justify-between mb-1">
       <h2 class="text-2xl font-bold">${escapeHtml(song.title)}</h2>
       ${song.key ? `<span class="text-sm text-slate-500">${t('songDetail.key', { key: escapeHtml(song.key) })}</span>` : ''}
     </div>
+    <p class="text-xs text-slate-500 mb-4">${escapeHtml([song.authors, song.copyright, song.ccli_number ? `CCLI Song # ${song.ccli_number}` : '', song.tempo ? `${song.tempo} BPM` : '', song.time_signature].filter(Boolean).join(' · '))}</p>
+    ${song.chordpro ? `
+      <div class="flex gap-1 mb-3" role="tablist">
+        <button type="button" role="tab" data-tab="chords" class="h-10 px-4 rounded-lg text-sm font-semibold">${t('chords.tabChords')}</button>
+        <button type="button" role="tab" data-tab="lyrics" class="h-10 px-4 rounded-lg text-sm font-semibold">${t('songDetail.lyrics')}</button>
+      </div>
+      <div data-el="chords-pane" class="bg-white rounded-xl shadow p-5 mb-6"></div>
+    ` : ''}
 
     <div class="grid md:grid-cols-2 gap-6">
       <div>
@@ -52,7 +64,7 @@ export function renderSongDetail(container, song, { supabase, isAdmin, onBack, o
         ${renderPartTracks(song, viewerVoiceParts)}
       </div>
 
-      <div class="bg-white rounded-xl shadow p-5 max-h-[32rem] overflow-y-auto">
+      <div class="bg-white rounded-xl shadow p-5 max-h-[32rem] overflow-y-auto" data-el="lyrics-pane">
         <h3 class="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-2">${t('songDetail.lyrics')}</h3>
         <pre class="whitespace-pre-wrap font-sans text-slate-800 leading-relaxed">${
           song.lyrics ? escapeHtml(song.lyrics) : t('songDetail.noLyricsYet')
@@ -62,6 +74,21 @@ export function renderSongDetail(container, song, { supabase, isAdmin, onBack, o
   `;
 
   container.querySelector('[data-action="back"]').addEventListener('click', onBack);
+
+  if (song.chordpro) {
+    mountChordChart(container.querySelector('[data-el="chords-pane"]'), song);
+    const showTab = (tab) => {
+      container.querySelectorAll('[data-tab]').forEach((b) => {
+        const on = b.dataset.tab === tab;
+        b.setAttribute('aria-selected', String(on));
+        b.className = `h-10 px-4 rounded-lg text-sm font-semibold ${on ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`;
+      });
+      container.querySelector('[data-el="chords-pane"]').classList.toggle('hidden', tab !== 'chords');
+      container.querySelector('[data-el="lyrics-pane"]').classList.toggle('hidden', tab !== 'lyrics');
+    };
+    container.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+    showTab('chords');
+  }
 
   if (isAdmin) {
     container.querySelector('[data-action="edit"]').addEventListener('click', () => onEdit?.());

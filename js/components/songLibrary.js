@@ -1,6 +1,7 @@
 // Song library: search + list, with a click-through to song detail.
 import { renderSongDetail } from './songDetail.js';
 import { createSongCreatorModal } from './songCreatorModal.js';
+import { createSongImportModal } from './songImportModal.js';
 import { t } from '../i18n.js';
 
 const SEARCH_DEBOUNCE_MS = 300;
@@ -11,9 +12,13 @@ export function renderSongLibrary(container, { supabase, isAdmin, viewerVoicePar
 
   container.innerHTML = `
     <div class="flex flex-wrap items-center gap-3 mb-4">
-      <input type="search" data-el="search" placeholder="${t('songbook.searchPlaceholder')}"
+      <input type="search" data-el="search" placeholder="${t('songbook.searchPlaceholderCcli')}"
              class="flex-1 min-w-0 basis-56 border border-slate-300 rounded-lg px-3 py-2" />
       ${isAdmin ? `
+        <button type="button" data-action="import-songs"
+                class="px-4 py-2 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 font-medium hover:bg-indigo-100 whitespace-nowrap">
+          ${t('songImport.button')}
+        </button>
         <button type="button" data-action="add-song"
                 class="px-4 py-2 rounded-lg bg-indigo-600 text-white font-medium hover:bg-indigo-700 whitespace-nowrap">
           ${t('songbook.addSong')}
@@ -29,6 +34,9 @@ export function renderSongLibrary(container, { supabase, isAdmin, viewerVoicePar
   const modal = isAdmin
     ? createSongCreatorModal({ supabase, onCreated: () => showList() })
     : null;
+  const importModal = isAdmin
+    ? createSongImportModal({ supabase, onImported: () => showList() })
+    : null;
 
   searchInput.addEventListener('input', () => {
     clearTimeout(debounceTimer);
@@ -40,6 +48,7 @@ export function renderSongLibrary(container, { supabase, isAdmin, viewerVoicePar
 
   if (isAdmin) {
     container.querySelector('[data-action="add-song"]').addEventListener('click', () => modal.open());
+    container.querySelector('[data-action="import-songs"]').addEventListener('click', () => importModal.open());
   }
 
   showList();
@@ -48,7 +57,10 @@ export function renderSongLibrary(container, { supabase, isAdmin, viewerVoicePar
     viewEl.innerHTML = `<div class="bg-white rounded-xl shadow divide-y divide-slate-100"><p class="p-4 text-slate-500">${t('common.loading')}</p></div>`;
 
     let query = supabase.from('songs').select('*').order('title', { ascending: true });
-    if (searchTerm) query = query.ilike('title', `%${searchTerm}%`);
+    if (searchTerm) {
+      const safe = searchTerm.replace(/[%_,()]/g, ' ');
+      query = /^\d{3,10}$/.test(searchTerm) ? query.eq('ccli_number', searchTerm) : query.or(`title.ilike.%${safe}%,authors.ilike.%${safe}%`);
+    }
 
     const { data, error } = await query;
 
@@ -68,7 +80,10 @@ export function renderSongLibrary(container, { supabase, isAdmin, viewerVoicePar
       <button type="button" data-song-id="${song.id}"
               class="w-full text-left px-4 py-3 hover:bg-slate-50 flex items-center justify-between">
         <span class="font-medium text-slate-800">${escapeHtml(song.title)}</span>
-        <span class="text-sm text-slate-400">${song.key ? escapeHtml(song.key) : ''}</span>
+        <span class="flex items-center gap-2 text-sm text-slate-400">
+          ${song.chordpro ? `<span class="text-[11px] font-semibold rounded-full px-2 py-0.5 bg-indigo-50 text-indigo-700">${t('chords.badge')}</span>` : ''}
+          ${song.key ? escapeHtml(song.key) : ''}
+        </span>
       </button>
     `).join('');
 
