@@ -15,6 +15,10 @@ export function renderSongLibrary(container, { supabase, isAdmin, viewerVoicePar
       <input type="search" data-el="search" placeholder="${t('songbook.searchPlaceholderCcli')}"
              class="flex-1 min-w-0 basis-56 border border-slate-300 rounded-lg px-3 py-2" />
       ${isAdmin ? `
+        <button type="button" data-action="free-hymns"
+                class="px-4 py-2 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 font-medium hover:bg-emerald-100 whitespace-nowrap">
+          ${t('songImport.freeButton')}
+        </button>
         <button type="button" data-action="import-songs"
                 class="px-4 py-2 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 font-medium hover:bg-indigo-100 whitespace-nowrap">
           ${t('songImport.button')}
@@ -49,6 +53,7 @@ export function renderSongLibrary(container, { supabase, isAdmin, viewerVoicePar
   if (isAdmin) {
     container.querySelector('[data-action="add-song"]').addEventListener('click', () => modal.open());
     container.querySelector('[data-action="import-songs"]').addEventListener('click', () => importModal.open());
+    container.querySelector('[data-action="free-hymns"]').addEventListener('click', () => importModal.openStarter());
   }
 
   showList();

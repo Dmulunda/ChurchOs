@@ -9,7 +9,11 @@
 // only filled if it had none. New songs are added with their lyrics.
 // A file without chords (SongSelect's Lyrics download) adds lyrics and
 // credits but no chord chart.
+// openStarter() shows the same check list for the free public-domain
+// hymns that come with ChurchOnPoint (js/data/starterHymns.js), none
+// ticked, so a church picks the ones it wants.
 import { parseSongFile, toChordPro, toPlainLyrics, hasChords } from '../utils/chordpro.js';
+import { STARTER_HYMNS } from '../data/starterHymns.js';
 import { t, tn } from '../i18n.js';
 
 const MAX_FILES = 50;
@@ -25,11 +29,17 @@ export function createSongImportModal({ supabase, onImported }) {
   root.innerHTML = `
     <div class="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6" role="dialog" aria-modal="true" aria-labelledby="song-import-title">
       <div class="flex items-center justify-between mb-1">
-        <h2 id="song-import-title" class="text-xl font-bold">${t('songImport.title')}</h2>
+        <h2 id="song-import-title" class="text-xl font-bold" data-el="heading">${t('songImport.title')}</h2>
         <button type="button" data-action="close" aria-label="${esc(t('common.close'))}" class="text-slate-400 hover:text-slate-600 text-2xl leading-none w-11 h-11">&times;</button>
       </div>
-      <p class="text-sm text-slate-500 mb-3">${t('songImport.intro')}</p>
-      <ol class="text-sm text-slate-600 list-decimal pl-5 space-y-1 mb-4">
+      <p class="text-sm text-slate-500 mb-3" data-el="intro">${t('songImport.intro')}</p>
+      <div data-el="starter-tools" class="hidden flex flex-wrap gap-2 mb-2">
+        <button type="button" data-pick-all="all" class="h-10 px-3 rounded-lg border border-slate-300 text-sm font-semibold hover:bg-slate-50">${t('songImport.selectAll')}</button>
+        <button type="button" data-pick-all="en" class="h-10 px-3 rounded-lg border border-slate-300 text-sm font-semibold hover:bg-slate-50">${t('songImport.selectEnglish')}</button>
+        <button type="button" data-pick-all="fr" class="h-10 px-3 rounded-lg border border-slate-300 text-sm font-semibold hover:bg-slate-50">${t('songImport.selectFrench')}</button>
+        <button type="button" data-pick-all="none" class="h-10 px-3 rounded-lg text-sm text-slate-600 hover:bg-slate-50">${t('songImport.selectNone')}</button>
+      </div>
+      <ol data-el="steps" class="text-sm text-slate-600 list-decimal pl-5 space-y-1 mb-4">
         <li>${t('songImport.step1')}</li>
         <li>${t('songImport.step2')}</li>
         <li>${t('songImport.step3')}</li>
@@ -62,6 +72,11 @@ export function createSongImportModal({ supabase, onImported }) {
   dropEl.addEventListener('dragleave', () => dropEl.classList.remove('border-indigo-500'));
   dropEl.addEventListener('drop', (e) => { e.preventDefault(); dropEl.classList.remove('border-indigo-500'); readFiles([...(e.dataTransfer?.files || [])]); });
   importBtn.addEventListener('click', runImport);
+  root.querySelectorAll('[data-pick-all]').forEach((b) => b.addEventListener('click', () => {
+    const which = b.dataset.pickAll;
+    items.forEach((it) => { if (!it.error) it.skip = which === 'none' ? true : which === 'all' ? false : it.lang !== which; });
+    renderList();
+  }));
 
   function setStatus(text, tone = 'info') {
     statusEl.className = `text-sm mt-3 ${tone === 'error' ? 'text-rose-600' : tone === 'ok' ? 'text-emerald-600' : 'text-slate-500'}`;
@@ -72,22 +87,32 @@ export function createSongImportModal({ supabase, onImported }) {
     if (!files.length) return;
     if (files.length > MAX_FILES) { setStatus(t('songImport.tooMany', { max: MAX_FILES }), 'error'); return; }
     setStatus(t('common.loading'));
+    const sources = await Promise.all(files.map(async (file) => {
+      if (file.size > MAX_BYTES || /\.(pdf|docx?|jpe?g|png)$/i.test(file.name)) return { name: file.name, error: t('songImport.notText') };
+      try { return { name: file.name, text: await file.text() }; } catch (err) { return { name: file.name, error: err.message || t('songImport.notText') }; }
+    }));
+    await buildItems(sources, true);
+  }
+
+  // sources: [{ name, text } | { name, error }] -> the check list.
+  async function buildItems(sources, picked) {
     const { data: songs } = await supabase.from('songs').select('id, title, ccli_number, lyrics');
     const all = songs || [];
-    items = await Promise.all(files.map(async (file) => {
-      if (file.size > MAX_BYTES || /\.(pdf|docx?|jpe?g|png)$/i.test(file.name)) return { file, error: t('songImport.notText') };
+    items = sources.map((src) => {
+      const file = { name: src.name };
+      if (src.error) return { file, error: src.error };
       try {
-        const song = parseSongFile(await file.text());
-        if (!song.title) song.title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        const song = parseSongFile(src.text);
+        if (!song.title) song.title = src.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
         const lyrics = toPlainLyrics(song);
         if (!lyrics) return { file, error: t('songImport.noLyrics') };
         const existing = (song.ccli && all.find((s) => s.ccli_number === song.ccli))
           || all.find((s) => (s.title || '').trim().toLowerCase() === song.title.trim().toLowerCase()) || null;
-        return { file, song, chordpro: hasChords(song) ? toChordPro(song) : null, lyrics, existing, skip: false };
+        return { file, song, lang: src.lang, chordpro: hasChords(song) ? toChordPro(song) : null, lyrics, existing, skip: !picked };
       } catch (err) {
         return { file, error: err.message || t('songImport.notText') };
       }
-    }));
+    });
     setStatus('');
     renderList();
   }
@@ -100,7 +125,7 @@ export function createSongImportModal({ supabase, onImported }) {
     : `<li class="px-3 py-2 flex items-start gap-3">
             <input type="checkbox" data-pick="${idx}" ${it.skip ? '' : 'checked'} class="mt-1.5 w-4 h-4" aria-label="${esc(it.song.title)}">
             <div class="flex-1 min-w-0">
-              <p class="font-semibold text-slate-800">${esc(it.song.title)}</p>
+              <p class="font-semibold text-slate-800">${esc(it.song.title)}${it.lang ? ` <span class="ml-1 text-[11px] font-semibold rounded px-1.5 py-0.5 bg-slate-100 text-slate-600">${it.lang.toUpperCase()}</span>` : ''}</p>
               <p class="text-xs text-slate-500">${esc([it.song.key && t('songImport.key', { key: it.song.key }), it.song.ccli && `CCLI ${it.song.ccli}`, it.song.authors || it.song.artist].filter(Boolean).join(' · '))}</p>
               <p class="text-xs mt-0.5 ${hasChords(it.song) ? 'text-emerald-700' : 'text-amber-700'}">${hasChords(it.song) ? t('songImport.withChords') : t('songImport.lyricsOnly')}${it.existing ? ` · <span class="text-indigo-700">${esc(t('songImport.willUpdate', { title: it.existing.title }))}</span>` : ` · ${esc(t('songImport.willAdd'))}`}</p>
             </div>
@@ -152,7 +177,12 @@ export function createSongImportModal({ supabase, onImported }) {
     if (added || updated) onImported?.();
   }
 
-  function open() {
+  function showMode(starter) {
+    root.querySelector('[data-el="heading"]').textContent = starter ? t('songImport.starterTitle') : t('songImport.title');
+    root.querySelector('[data-el="intro"]').textContent = starter ? t('songImport.starterIntro') : t('songImport.intro');
+    root.querySelector('[data-el="steps"]').classList.toggle('hidden', starter);
+    dropEl.classList.toggle('hidden', starter);
+    root.querySelector('[data-el="starter-tools"]').classList.toggle('hidden', !starter);
     items = [];
     listEl.innerHTML = '';
     filesInput.value = '';
@@ -161,9 +191,18 @@ export function createSongImportModal({ supabase, onImported }) {
     root.classList.remove('hidden');
     root.classList.add('flex');
   }
+
+  function open() { showMode(false); }
+
+  async function openStarter() {
+    showMode(true);
+    setStatus(t('common.loading'));
+    await buildItems(STARTER_HYMNS.map((h) => ({ name: '', text: h.chordpro, lang: h.lang })), false);
+  }
+
   function close() {
     root.classList.add('hidden');
     root.classList.remove('flex');
   }
-  return { open, root };
+  return { open, openStarter, root };
 }
