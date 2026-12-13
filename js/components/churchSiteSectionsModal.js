@@ -7,9 +7,12 @@
 // and one with sample text left ("[...]") can't be shown (the database
 // refuses it too). Hide takes a section off the website again; its text
 // stays saved. RLS on church_site_sections does the rest.
+// Above the list, the church picks one of five designs for the whole
+// website (tenants.site_theme, saas sql/185; js/utils/siteThemes.js).
 import { t, getLang } from '../i18n.js';
 import { confirmDialog } from './confirmDialog.js';
 import { resizeToJpeg, publicPageUrl } from './churchSitePagesModal.js';
+import { THEME_KEYS, SITE_THEMES } from '../utils/siteThemes.js';
 import { SECTION_KEYS, SECTION_FIELDS, sampleContent, hasSampleText, cleanContent, isHttpsUrl } from '../utils/siteSections.js';
 
 const BUCKET = 'tenant-logos';
@@ -42,6 +45,7 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
   const statusEl = root.querySelector('[data-el="status"]');
   let rows = {}; // key -> { content, visible }
   let editing = null; // { key, content, saved }
+  let theme = 'classic';
 
   root.querySelectorAll('[data-action="close"]').forEach((b) => b.addEventListener('click', tryClose));
   root.addEventListener('click', (e) => { if (e.target === root) tryClose(); });
@@ -60,7 +64,11 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
 
   async function load() {
     bodyEl.innerHTML = `<p class="text-sm text-slate-500">${t('common.loading')}</p>`;
-    const { data, error } = await supabase.from('church_site_sections').select('key, content, visible');
+    const [{ data, error }, tenantRes] = await Promise.all([
+      supabase.from('church_site_sections').select('key, content, visible'),
+      supabase.from('tenants').select('site_theme').eq('id', tenantId).single(),
+    ]);
+    theme = tenantRes?.data?.site_theme || 'classic';
     if (error) { bodyEl.innerHTML = ''; setStatus(t('sections.loadFailed', { message: error.message }), 'error'); return; }
     rows = Object.fromEntries((data || []).map((r) => [r.key, { content: r.content, visible: r.visible }]));
     renderList();
@@ -78,7 +86,26 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
     editing = null;
     const shown = SECTION_KEYS.filter((k) => rows[k]?.visible).length;
     const homeUrl = publicPageUrl(churchSlug);
+    const lang = getLang() === 'fr' ? 'fr' : 'en';
     bodyEl.innerHTML = `
+      <h3 class="text-sm font-semibold text-slate-700 mb-1">${t('sections.designTitle')}</h3>
+      <p class="text-xs text-slate-500 mb-2">${t('sections.designHint')}</p>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-5" role="radiogroup" aria-label="${attr(t('sections.designTitle'))}">
+        ${THEME_KEYS.map((k) => {
+    const th = SITE_THEMES[k];
+    const on = k === theme;
+    const r = th.radius === 'square' ? '4px' : th.radius === 'soft' ? '8px' : '12px';
+    return `<button type="button" role="radio" aria-checked="${on}" data-theme="${k}" class="text-left rounded-xl border-2 p-1.5 ${on ? 'border-indigo-600' : 'border-slate-200 hover:border-slate-400'}">
+            <span class="block overflow-hidden" style="border-radius:${r};background:${th.bg};border:1px solid ${th.line}">
+              <span class="flex items-center justify-between px-2 h-5" style="background:${th.primary}"><span class="w-6 h-1.5 rounded-full" style="background:${th.onPrimary}"></span><span class="w-2.5 h-2.5 rounded-full" style="background:${th.accent}"></span></span>
+              <span class="block px-2 pt-2 pb-1 text-[15px] font-bold leading-none" style="color:${th.primary};font-family:${attr(th.fontStack)}">Aa</span>
+              <span class="flex gap-1 px-2 pb-2"><span class="h-3 w-8" style="border-radius:${r};background:${th.accent}"></span><span class="h-3 w-6" style="border-radius:${r};background:${th.tint}"></span></span>
+            </span>
+            <span class="block mt-1 px-0.5 text-[13px] font-semibold text-slate-800">${esc(th.name[lang])}${on ? ' ✓' : ''}</span>
+            <span class="block px-0.5 text-[11px] leading-tight text-slate-500">${esc(th.blurb[lang])}</span>
+          </button>`;
+  }).join('')}
+      </div>
       <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
         <span class="text-sm font-semibold text-slate-700">${t('sections.shownCount', { n: shown, total: SECTION_KEYS.length })}</span>
         <a href="${attr(homeUrl)}" target="_blank" rel="noopener" class="h-11 px-3 rounded-lg text-sm font-semibold text-indigo-700 hover:bg-indigo-50 flex items-center">${t('sections.viewSite')}</a>
@@ -102,9 +129,21 @@ export function createChurchSiteSectionsModal({ supabase, tenantId, churchSlug }
       </ul>
       <p class="text-xs text-slate-500 mt-3">${t('sections.autoNote')}</p>
     `;
+    bodyEl.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', () => chooseTheme(b.dataset.theme)));
     bodyEl.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => openEditor(b.dataset.edit)));
     bodyEl.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => setVisible(b.dataset.show, true)));
     bodyEl.querySelectorAll('[data-hide]').forEach((b) => b.addEventListener('click', () => setVisible(b.dataset.hide, false)));
+  }
+
+  async function chooseTheme(key) {
+    if (key === theme || !SITE_THEMES[key]) return;
+    setStatus(t('common.saving'));
+    const { error } = await supabase.from('tenants').update({ site_theme: key }).eq('id', tenantId);
+    if (error) { setStatus(t('sections.saveFailed', { message: error.message }), 'error'); return; }
+    theme = key;
+    const lang = getLang() === 'fr' ? 'fr' : 'en';
+    setStatus(t('sections.designSaved', { name: SITE_THEMES[key].name[lang] }), 'ok');
+    renderList();
   }
 
   async function setVisible(key, visible) {

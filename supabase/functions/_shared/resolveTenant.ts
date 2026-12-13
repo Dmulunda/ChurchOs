@@ -6,7 +6,7 @@
 // tenant columns, or null.
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const COLUMNS = 'id, name, slug, logo_url, address, email, phone, website_url, facebook_url, youtube_url, instagram_url, tiktok_url, whatsapp_url, live_schedule, live_timezone, custom_domain';
+const COLUMNS = 'id, name, slug, logo_url, address, email, phone, website_url, facebook_url, youtube_url, instagram_url, tiktok_url, whatsapp_url, live_schedule, live_timezone, custom_domain, site_theme';
 
 // Same rule as public.normalize_church_domain() (saas sql/183).
 export function normalizeDomain(raw: unknown): string {

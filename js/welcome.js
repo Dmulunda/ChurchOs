@@ -16,6 +16,8 @@
 // visit, about, pastors, ministries, give) join the page in their place;
 // hidden ones are never sent here. Program, sermons and events stay
 // automatic.
+// Design (saas sql/185): the church's chosen design (church.theme) restyles
+// the page drawn below in Classic colours (js/utils/siteThemes.js).
 import { supabase } from './supabaseClient.js';
 import { churchBody, installChurchLinks, rememberDomainChurch } from './churchContext.js';
 import { fetchLiveStatus } from './liveStatus.js';
@@ -23,6 +25,7 @@ import { serviceState, formatServiceTime, slotFor, placeLabel } from './liveSche
 import { clipPageUrl } from './utils/videoClip.js';
 import { renderRichText } from './utils/richText.js';
 import { isHttpsUrl } from './utils/siteSections.js';
+import { applyTheme, applyThemeChrome } from './utils/siteThemes.js';
 
 const LANG_KEY = 'choir-hub-lang';
 const NAVY = '#0B1F3A';
@@ -582,13 +585,29 @@ function bottomBar() {
 }
 
 // ---------- render ----------
+// The church's design: from the portal once loaded, else the one this tab
+// saw last (so a reload doesn't flash the Classic colours).
+const THEME_KEY = `cop-site-theme:${location.hostname}:${new URLSearchParams(location.search).get('church') || ''}`;
+function themeKey() {
+  const k = data?.church?.theme;
+  if (k) { try { sessionStorage.setItem(THEME_KEY, k); } catch { /* storage blocked */ } return k; }
+  try { return sessionStorage.getItem(THEME_KEY) || 'classic'; } catch { return 'classic'; }
+}
+const themed = (html) => applyTheme(html, themeKey());
+let chromeFor = null;
+function themeChrome() {
+  const k = themeKey();
+  if (k !== chromeFor) { chromeFor = k; applyThemeChrome(k); }
+}
+
 function render() {
   document.documentElement.lang = lang;
   const root = document.getElementById('welcome-root');
   const church = data?.church || { name: '' };
   if (PAGE_SLUG) {
-    root.innerHTML = header(church) + pageView() + (data ? findUs(church) : '') + footer();
-    document.getElementById('welcome-bar').innerHTML = bottomBar();
+    themeChrome();
+    root.innerHTML = themed(header(church) + pageView() + (data ? findUs(church) : '') + footer());
+    document.getElementById('welcome-bar').innerHTML = themed(bottomBar());
     if (data?.page) document.title = `${data.page.title} · ${church.name || ''}`;
     bind();
     return;
@@ -601,8 +620,9 @@ function render() {
     body += `<p class="px-5 pt-8 text-sm text-[#5B6475]">${loading ? '…' : esc(tx('error'))}</p>`;
   }
   body += footer();
-  root.innerHTML = body;
-  document.getElementById('welcome-bar').innerHTML = bottomBar();
+  themeChrome();
+  root.innerHTML = themed(body);
+  document.getElementById('welcome-bar').innerHTML = themed(bottomBar());
   bind();
 }
 
@@ -642,7 +662,7 @@ function startTicking() {
     if (!liveState?.configured || liveState.live) return;
     const st = serviceState(liveState.schedule, liveState.timezone || 'America/Toronto');
     const el = document.querySelector('[data-el="countdown"]');
-    if (el && st.next) el.innerHTML = countdownBoxes(st.next);
+    if (el && st.next) el.innerHTML = themed(countdownBoxes(st.next));
   }, 1000);
 }
 
