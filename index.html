@@ -78,6 +78,7 @@
       </a>
       <nav class="hidden md:flex items-center gap-7">
         <a href="#features" class="nav-link" data-i18n="welcome.navFeatures">Features</a>
+        <a href="#website" class="nav-link" data-i18n="welcome.navWebsite">Church website</a>
         <a href="#pricing" class="nav-link" data-i18n="welcome.navPricing">Pricing</a>
         <a href="#about" class="nav-link" data-i18n="welcome.navAbout">Who We Are</a>
         <a href="#contact" class="nav-link" data-i18n="welcome.navContact">Contact</a>
@@ -99,6 +100,7 @@
     <nav data-el="mobile-menu" class="hidden md:hidden border-t bg-white" style="border-color:var(--line)">
       <div class="max-w-6xl mx-auto px-4 py-2 flex flex-col">
         <a href="#features" class="py-3 font-semibold border-b" style="color:var(--navy);border-color:var(--line)" data-i18n="welcome.navFeatures">Features</a>
+        <a href="#website" class="py-3 font-semibold border-b" style="color:var(--navy);border-color:var(--line)" data-i18n="welcome.navWebsite">Church website</a>
         <a href="#pricing" class="py-3 font-semibold border-b" style="color:var(--navy);border-color:var(--line)" data-i18n="welcome.navPricing">Pricing</a>
         <a href="#about" class="py-3 font-semibold border-b" style="color:var(--navy);border-color:var(--line)" data-i18n="welcome.navAbout">Who We Are</a>
         <a href="#contact" class="py-3 font-semibold border-b" style="color:var(--navy);border-color:var(--line)" data-i18n="welcome.navContact">Contact</a>
@@ -230,6 +232,64 @@
           <span class="icon-chip" style="background:rgba(224,182,84,.16);color:var(--gold)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
           <p class="mt-4 font-bold text-[17px]" data-l="new4Title"></p>
           <p class="mt-1.5 text-[15px] leading-relaxed" style="color:#C9D2E3" data-l="new4Desc"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Church website (included in every plan; saas sql/182-183) -->
+  <section id="website" style="background:var(--cream)">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-20 grid lg:grid-cols-2 gap-12 items-center">
+      <div>
+        <p class="kicker" data-l="webKicker"></p>
+        <h2 class="font-display text-[32px] sm:text-[40px] font-bold leading-tight mt-2" style="color:var(--navy)" data-l="webTitle"></h2>
+        <p class="mt-3 text-[17px] leading-relaxed" style="color:var(--muted)" data-l="webSub"></p>
+        <ul class="mt-8 grid sm:grid-cols-2 gap-5">
+          <li>
+            <span class="icon-chip"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></span>
+            <p class="mt-3 font-bold text-[16px]" style="color:var(--navy)" data-l="web1T"></p>
+            <p class="mt-1 text-[14.5px] leading-relaxed" style="color:var(--muted)" data-l="web1D"></p>
+          </li>
+          <li>
+            <span class="icon-chip"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></span>
+            <p class="mt-3 font-bold text-[16px]" style="color:var(--navy)" data-l="web2T"></p>
+            <p class="mt-1 text-[14.5px] leading-relaxed" style="color:var(--muted)" data-l="web2D"></p>
+          </li>
+          <li>
+            <span class="icon-chip"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></span>
+            <p class="mt-3 font-bold text-[16px]" style="color:var(--navy)" data-l="web3T"></p>
+            <p class="mt-1 text-[14.5px] leading-relaxed" style="color:var(--muted)" data-l="web3D"></p>
+          </li>
+          <li>
+            <span class="icon-chip"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></span>
+            <p class="mt-3 font-bold text-[16px]" style="color:var(--navy)" data-l="web4T"></p>
+            <p class="mt-1 text-[14.5px] leading-relaxed" style="color:var(--muted)" data-l="web4D"></p>
+          </li>
+        </ul>
+        <a href="app.html?mode=new-church" class="btn btn-gold mt-8" data-l="webCta">Get your church website</a>
+      </div>
+      <!-- Picture of a church website (illustration, not a real church) -->
+      <div aria-hidden="true" class="rounded-[22px] overflow-hidden border bg-white" style="border-color:var(--line);box-shadow:0 24px 60px rgba(11,31,58,.14)">
+        <div class="flex items-center gap-2 px-4 py-2.5 border-b" style="border-color:var(--line);background:#FBFAF7">
+          <span class="w-2.5 h-2.5 rounded-full" style="background:#E6E1D6"></span><span class="w-2.5 h-2.5 rounded-full" style="background:#E6E1D6"></span><span class="w-2.5 h-2.5 rounded-full" style="background:#E6E1D6"></span>
+          <span class="ml-2 flex-1 rounded-full px-3 py-1 text-[12px] truncate" style="background:#fff;border:1px solid var(--line);color:var(--muted)">churchonpoint.com/grace-church</span>
+        </div>
+        <div class="flex items-center justify-between gap-3 px-5 py-3" style="background:var(--navy)">
+          <span class="flex items-center gap-2 text-white font-display font-bold text-[15px]"><span class="w-6 h-6 rounded-md" style="background:var(--gold)"></span><span data-l="mockChurch">Grace Church</span></span>
+          <span class="hidden sm:flex items-center gap-4 text-[12px] font-semibold text-white/90"><span data-l="mockWebNav1"></span><span data-l="mockWebNav2"></span><span class="rounded-full px-3 py-1" style="background:var(--gold);color:var(--navy)" data-l="mockWebGive"></span></span>
+        </div>
+        <div class="px-6 py-9" style="background:linear-gradient(160deg,#13294A,#24406b)">
+          <p class="text-[12px] font-bold" style="color:var(--gold)" data-l="mockWebTimes"></p>
+          <p class="font-display text-white text-[30px] font-bold leading-tight mt-1" data-l="mockWebHero"></p>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <span class="rounded-xl px-4 py-2 text-[13px] font-bold" style="background:var(--gold);color:var(--navy)" data-l="mockWebPlan"></span>
+            <span class="rounded-xl px-4 py-2 text-[13px] font-bold text-white border border-white/30" data-l="mockWebWatch"></span>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3 p-5" style="background:var(--cream)">
+          <div class="rounded-xl bg-white border p-3" style="border-color:var(--line)"><p class="text-[11px] font-bold" style="color:var(--navy)" data-l="mockWebProgram"></p><span class="block mt-2 h-1.5 rounded-full" style="background:#E6E1D6"></span><span class="block mt-1.5 h-1.5 w-2/3 rounded-full" style="background:#E6E1D6"></span></div>
+          <div class="rounded-xl bg-white border p-3" style="border-color:var(--line)"><p class="text-[11px] font-bold" style="color:var(--navy)" data-l="mockWebSermon"></p><span class="block mt-2 h-8 rounded-md" style="background:#1B2B47"></span></div>
+          <div class="rounded-xl bg-white border p-3" style="border-color:var(--line)"><p class="text-[11px] font-bold" style="color:var(--navy)" data-l="mockWebEvents"></p><span class="block mt-2 h-1.5 rounded-full" style="background:#E6E1D6"></span><span class="block mt-1.5 h-1.5 w-1/2 rounded-full" style="background:#E6E1D6"></span></div>
         </div>
       </div>
     </div>

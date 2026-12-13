@@ -163,6 +163,7 @@ const TRANSLATIONS = {
 
     'welcome.navAbout': 'Who We Are',
     'welcome.navFeatures': 'Features',
+    'welcome.navWebsite': 'Church website',
     'welcome.navPricing': 'Pricing',
     'welcome.navPrivacy': 'Privacy',
     'welcome.backHome': 'Back to Home',
@@ -4256,6 +4257,7 @@ const TRANSLATIONS = {
 
     'welcome.navAbout': 'Qui sommes-nous',
     'welcome.navFeatures': 'Fonctionnalités',
+    'welcome.navWebsite': 'Site web',
     'welcome.navPricing': 'Tarifs',
     'welcome.navPrivacy': 'Confidentialité',
     'welcome.backHome': 'Retour à l\'accueil',

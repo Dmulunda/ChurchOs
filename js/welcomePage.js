@@ -149,7 +149,7 @@ function renderFaq() {
       <p class="pb-4 -mt-1 text-[15px] leading-relaxed" style="color:var(--muted)">${escapeHtml(L(`faq${n}A`))}</p>
     </details>`;
   document.querySelector('[data-el="faq"]').innerHTML = [1, 2, 3, 4, 5, 6, 7].map(item).join('');
-  document.querySelector('[data-el="faq2"]').innerHTML = [8, 9, 10, 11, 12, 13, 14, 15].map(item).join('');
+  document.querySelector('[data-el="faq2"]').innerHTML = [8, 9, 10, 11, 12, 13, 14, 15, 16].map(item).join('');
 }
 
 // ---------- pricing ----------
