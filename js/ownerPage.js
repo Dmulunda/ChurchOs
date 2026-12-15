@@ -6,7 +6,7 @@
 // stuck behind the very screen they're previewing. Visible only to
 // accounts in public.platform_owner (see js/platformOwner.js, sql/083).
 // Lets the owner manually set any tenant's plan without Stripe -- to
-// comp a partner church for free, or to preview Basic/Pro/Premium on
+// comp a partner church for free, put a small church on the Free plan, or to preview Free/Basic/Pro/Premium on
 // their own account by applying a plan to themselves the same way --
 // and move a tenant's trial end date, including their own, to preview
 // exactly what a trial-expired user sees.
@@ -16,7 +16,11 @@ import { getTenantId } from './tenant.js';
 import { loadMyEntitlements } from './entitlements.js';
 import { renderEntitlementGates } from './app.js';
 
-const PLAN_KEYS = ['basic', 'pro', 'premium'];
+// Free (saas sql/181, up to 50 members) first, then the paid plans.
+const PLAN_KEYS = ['free', 'basic', 'pro', 'premium'];
+const planLabel = (key) => (key === 'free' ? t('plans.free') : key.charAt(0).toUpperCase() + key.slice(1));
+// A church on a yearly plan (basic_yearly...) shows its plan family.
+const planFamily = (key) => String(key || '').replace(/_yearly$/, '');
 
 // container defaults to the standalone page's own element -- other
 // call sites pass their own element instead. onOwnTenantChanged (if
@@ -138,7 +142,7 @@ export async function renderOwnerTab(container = document.querySelector('#owner-
         <td class="px-3 py-2 text-slate-500">${escapeHtml(tn.status || '')}</td>
         <td class="px-3 py-2">
           <select data-el="plan-select" class="border border-slate-300 rounded-lg px-2 py-1 text-xs">
-            ${PLAN_KEYS.map((key) => `<option value="${key}" ${tn.plan_key === key ? 'selected' : ''}>${escapeHtml(key)}</option>`).join('')}
+            ${PLAN_KEYS.map((key) => `<option value="${key}" ${planFamily(tn.plan_key) === key ? 'selected' : ''}>${escapeHtml(planLabel(key))}</option>`).join('')}
           </select>
         </td>
         <td class="px-3 py-2">${tn.is_paying ? `<span class="text-emerald-600">${t('owner.paying')}</span>` : `<span class="text-slate-400">${t('owner.notPaying')}</span>`}</td>

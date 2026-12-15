@@ -917,7 +917,8 @@ export async function renderSiteAdminTab() {
 
   async function loadPlanGroupOptions() {
     if (planGroupOptions) return planGroupOptions;
-    const { data } = await supabase.from('plans').select('plan_group, name').eq('billing_interval', 'monthly').order('price_cents');
+    // Promo codes discount a paid plan, so Free (saas sql/181) is not offered.
+    const { data } = await supabase.from('plans').select('plan_group, name').eq('billing_interval', 'monthly').neq('plan_group', 'free').order('price_cents');
     planGroupOptions = (data || []).map((p) => ({ group: p.plan_group, name: p.name }));
     return planGroupOptions;
   }
