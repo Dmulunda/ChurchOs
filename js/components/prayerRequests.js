@@ -157,6 +157,9 @@ export function renderPrayerRequestQueue(container, { supabase }) {
   const sourceFilterEl = container.querySelector('[data-el="source-filter"]');
   let rows = [];
   let handlers = [];
+  // Every approved member of the Intercession department can be given a
+  // (non-private) prayer request, not only the pastoral team.
+  let intercessors = [];
 
   sourceFilterEl.addEventListener('change', renderList);
   load();
@@ -185,6 +188,18 @@ export function renderPrayerRequestQueue(container, { supabase }) {
 
     rows = data || [];
     handlers = handlerRows || [];
+    intercessors = [];
+    const { data: dept } = await supabase.from('departments').select('id').eq('key', 'intercession').maybeSingle();
+    if (dept) {
+      const { data: members } = await supabase.from('department_memberships')
+        .select('user_id, profiles!user_id ( full_name, removed_at )')
+        .eq('department_id', dept.id).eq('status', 'approved');
+      const pastoralIds = new Set(handlers.map((h) => h.id));
+      intercessors = (members || [])
+        .filter((m) => m.profiles && !m.profiles.removed_at && !pastoralIds.has(m.user_id))
+        .map((m) => ({ id: m.user_id, full_name: m.profiles.full_name }))
+        .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || ''));
+    }
     renderList();
   }
 
@@ -245,7 +260,13 @@ export function renderPrayerRequestQueue(container, { supabase }) {
         <label class="block text-xs font-medium text-slate-500 mb-1">${t('prayerRequest.assignTo')}</label>
         <select data-el="assign-select" class="border border-slate-300 rounded-lg px-2 py-1 text-sm">
           <option value="">${t('prayerRequest.unassigned')}</option>
-          ${handlers.map((h) => `<option value="${h.id}" ${h.id === row.assigned_to ? 'selected' : ''}>${escapeHtml(h.full_name)}</option>`).join('')}
+          ${(() => {
+            const opt = (h) => `<option value="${h.id}" ${h.id === row.assigned_to ? 'selected' : ''}>${escapeHtml(h.full_name || '—')}</option>`;
+            // A private request stays with the pastoral team.
+            if (row.is_private || intercessors.length === 0) return handlers.map(opt).join('');
+            return `<optgroup label="${escapeHtml(t('prayerRequest.groupPastoral'))}">${handlers.map(opt).join('')}</optgroup>`
+              + `<optgroup label="${escapeHtml(t('prayerRequest.groupIntercessors'))}">${intercessors.map(opt).join('')}</optgroup>`;
+          })()}
         </select>
       </div>
       <div class="mt-2">
