@@ -134,6 +134,7 @@ self.addEventListener('notificationclick', (event) => {
           // App already open: show the Notifications list there
           // (js/components/notificationAlerts.js listens for this).
           if (targetUrl.includes('notifications=1')) client.postMessage({ type: 'open-notifications' });
+          else if (targetUrl.includes('open=')) client.postMessage({ type: 'open-link', url: targetUrl });
           else if (targetUrl.includes('chat=')) client.postMessage({ type: 'open-chat', chat: new URL(targetUrl, self.location.href).searchParams.get('chat') });
           else if (targetUrl.includes('live.html') && 'navigate' in client) return client.focus().then((c) => (c || client).navigate(targetUrl));
           return client.focus();

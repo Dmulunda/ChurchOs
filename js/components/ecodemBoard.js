@@ -304,7 +304,7 @@ export function renderEcodemBoard(container, { supabase, departmentId, canAdmini
       formStatusEl.textContent = '';
       load();
       if (groupsToSave.length > 0) {
-        notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBodyDate', { date }));
+        notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBodyDate', { date }), { kind: 'schedule', date });
       }
     }
 

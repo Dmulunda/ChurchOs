@@ -107,7 +107,7 @@ export async function renderBudgetCentralBoard(container, { supabase, currentUse
         <div class="mb-4">
           <button type="button" data-action="reimbursements-inbox" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-medium hover:bg-slate-200">${t('reimbursement.inboxTitle')}</button>
         </div>
-        <div data-el="inbox"></div>
+        <div data-el="inbox" data-deeplink="fund-requests"></div>
       `;
       bodyEl.querySelector('[data-action="reimbursements-inbox"]').addEventListener('click', () => {
         createReimbursementInboxModal({ supabase, adminUserId: currentUserId }).open();

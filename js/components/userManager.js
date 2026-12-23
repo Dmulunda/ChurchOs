@@ -30,7 +30,9 @@ const DELETION_GRACE_DAYS = 60;
 
 const VOICE_PARTS = ['Leader', 'Soprano', 'Alto', 'Tenor', 'Pianist', 'Bassist', 'Guitarist', 'Drummer'];
 const MEDIA_TECH_ROLES = ['stream_operator', 'sound_operator', 'media_inventory', 'camera_operator', 'slides_operator', 'video_content_creator', 'photo_editor'];
-const DEPARTMENT_ROLES = ['member', 'secretary', 'admin'];
+// 'leader' (sql/199, sql/200) is stored as role admin + hide_sensitive:
+// every admin right in the department, prayer requests included for Intercession.
+const DEPARTMENT_ROLES = ['member', 'secretary', 'leader', 'admin'];
 
 export function renderUserManager(container, { supabase, scope, currentUserId }) {
   let rows = [];
@@ -123,7 +125,7 @@ export function renderUserManager(container, { supabase, scope, currentUserId })
     if (scope.type === 'department') {
       const { data, error } = await supabase
         .from('department_memberships')
-        .select('id, role, status, user_id, member:profiles!user_id ( id, full_name, phone, photo_path, member_title, parish, sex, birth_date, card_revoked_at, voice_parts, media_tech_skills, is_silent, profile_emails ( email ) )')
+        .select('id, role, status, user_id, hide_sensitive, member:profiles!user_id ( id, full_name, phone, photo_path, member_title, parish, sex, birth_date, card_revoked_at, voice_parts, media_tech_skills, is_silent, profile_emails ( email ) )')
         .eq('department_id', scope.departmentId)
         .eq('status', 'approved');
 
@@ -154,7 +156,7 @@ export function renderUserManager(container, { supabase, scope, currentUserId })
           media_tech_skills: r.member.media_tech_skills,
           isSilent: r.member.is_silent,
           membershipId: r.id,
-          deptRole: r.role,
+          deptRole: r.role === 'admin' && r.hide_sensitive ? 'leader' : r.role,
         }))
         .sort((a, b) => a.full_name.localeCompare(b.full_name));
     } else {
@@ -524,7 +526,10 @@ export function renderUserManager(container, { supabase, scope, currentUserId })
 
   async function updateDeptRole(row, selectEl) {
     const newRole = selectEl.value;
-    const { error } = await supabase.from('department_memberships').update({ role: newRole }).eq('id', row.membershipId);
+    const change = newRole === 'leader'
+      ? { role: 'admin', hide_sensitive: true }
+      : { role: newRole, hide_sensitive: false };
+    const { error } = await supabase.from('department_memberships').update(change).eq('id', row.membershipId);
     if (error) {
       window.alert(t('users.roleUpdateFailed', { message: error.message }));
       loadUsers();

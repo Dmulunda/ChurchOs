@@ -311,7 +311,7 @@ export function renderPreachingSchedule(container, { supabase, departmentId, can
 
     resetForm();
     load();
-    notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBodyDate', { date }));
+    notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBodyDate', { date }), { kind: 'schedule', date });
   }
 
   async function load() {

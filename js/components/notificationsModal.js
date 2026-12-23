@@ -34,12 +34,17 @@ export function createNotificationsModal({ supabase, currentUserId, onRead }) {
   async function load() {
     listEl.innerHTML = `<p class="text-sm text-slate-500">${t('common.loading')}</p>`;
 
-    const { data, error } = await supabase
+    // link + department (sql/195): where the notification is about and
+    // what tapping it opens. Falls back to the plain list if the
+    // database doesn't have those columns yet.
+    const query = (cols) => supabase
       .from('notifications')
-      .select('id, type, title, body, created_at, read_at')
+      .select(cols)
       .eq('recipient_id', currentUserId)
       .order('created_at', { ascending: false })
       .limit(50);
+    let { data, error } = await query('id, type, title, body, created_at, read_at, link, department:departments ( name )');
+    if (error) ({ data, error } = await query('id, type, title, body, created_at, read_at'));
 
     if (error) {
       listEl.innerHTML = `<p class="text-sm text-rose-600">${t('notifications.loadFailed', { message: error.message })}</p>`;
@@ -81,11 +86,27 @@ export function createNotificationsModal({ supabase, currentUserId, onRead }) {
         navigateMeetingWindow(win, { roomName: n.body, displayName: profile?.full_name || '' });
       });
     } else {
+      const deptName = n.department?.name || '';
       el.innerHTML = `
+        ${deptName ? `<div class="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-indigo-700 bg-indigo-100 rounded px-1.5 py-0.5 mb-1">📍 ${escapeHtml(deptName)}</div>` : ''}
         <div class="font-medium text-slate-800">${escapeHtml(n.title)}</div>
         ${n.body ? `<p class="text-sm text-slate-600 mt-1 whitespace-pre-wrap">${escapeHtml(n.body)}</p>` : ''}
-        <div class="text-xs text-slate-400 mt-2">${escapeHtml(formatDate(n.created_at))}</div>
+        <div class="flex items-center justify-between gap-2 mt-2">
+          <div class="text-xs text-slate-400">${escapeHtml(formatDate(n.created_at))}</div>
+          ${n.link ? `<span class="text-xs font-medium text-indigo-600">${t('notifications.openIt')} →</span>` : ''}
+        </div>
       `;
+      if (n.link) {
+        el.classList.add('cursor-pointer', 'hover:border-indigo-400');
+        el.setAttribute('role', 'button');
+        el.tabIndex = 0;
+        const go = () => {
+          close();
+          window.dispatchEvent(new CustomEvent('cop:open-link', { detail: n.link }));
+        };
+        el.addEventListener('click', go);
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      }
     }
     return el;
   }

@@ -203,6 +203,7 @@ export function parseChatTarget(value) {
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (event) => {
     if (event.data?.type === 'open-notifications') window.dispatchEvent(new CustomEvent('cop:open-notifications'));
+    if (event.data?.type === 'open-link') window.dispatchEvent(new CustomEvent('cop:open-link', { detail: event.data.url }));
     if (event.data?.type === 'open-chat') window.__copOpenChatHandler?.(parseChatTarget(event.data.chat));
   });
 }

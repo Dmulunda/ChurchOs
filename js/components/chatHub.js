@@ -64,6 +64,16 @@ export function createChatHub({ supabase, currentUserId, onChange, openLegacyInb
     <div class="relative bg-white w-full md:max-w-3xl md:h-[88vh] md:rounded-2xl shadow-2xl flex flex-col overflow-hidden" style="padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)" data-panel></div>`;
   const panel = root.querySelector('[data-panel]');
 
+  // On phones the keyboard covers the bottom of a full-screen layer, so
+  // the chat is sized to the visible area above it (visualViewport).
+  const vv = window.visualViewport;
+  const fitViewport = () => {
+    if (!vv || window.matchMedia('(min-width: 768px)').matches) { root.style.height = ''; root.style.top = ''; return; }
+    root.style.top = `${vv.offsetTop}px`;
+    root.style.height = `${vv.height}px`;
+    root.style.bottom = 'auto';
+  };
+
   let tab = 'chats';
   let current = null; // { type: 'dm'|'group', id, name }
   let replyTo = null; // { id, who, snippet } — message being answered
@@ -667,7 +677,10 @@ export function createChatHub({ supabase, currentUserId, onChange, openLegacyInb
           <label class="shrink-0 w-10 h-10 rounded-full hover:bg-slate-100 flex items-center justify-center text-xl cursor-pointer" title="${esc(t('chat.attach'))}">📎
             <input type="file" data-file class="hidden" />
           </label>
-          <textarea data-text rows="1" placeholder="${esc(t('chat.typeMessage'))}" class="flex-1 resize-none border border-slate-300 rounded-2xl px-3 py-2 text-sm max-h-32"></textarea>
+          <!-- 16px text on phones: smaller makes iPhones zoom in on tap,
+               which pushed the send button off the screen. min-w-0 keeps a
+               long message wrapping inside the box instead of widening it. -->
+          <textarea data-text rows="1" placeholder="${esc(t('chat.typeMessage'))}" class="flex-1 min-w-0 resize-none border border-slate-300 rounded-2xl px-3 py-2 text-base md:text-sm leading-snug max-h-32 overflow-y-auto"></textarea>
           <button type="button" data-mic class="shrink-0 w-10 h-10 rounded-full hover:bg-slate-100 flex items-center justify-center text-xl" title="${esc(t('chat.recordVoice'))}">🎤</button>
           <button type="button" data-send class="shrink-0 w-10 h-10 rounded-full bg-indigo-600 text-white flex items-center justify-center text-lg" title="${esc(t('chat.send'))}">➤</button>
         </div>
@@ -679,7 +692,18 @@ export function createChatHub({ supabase, currentUserId, onChange, openLegacyInb
     const status = wrap.querySelector('[data-status]');
     let pendingFile = null;
 
-    text.addEventListener('input', () => { text.style.height = 'auto'; text.style.height = `${Math.min(text.scrollHeight, 128)}px`; });
+    // Grows up to ~5 lines, then scrolls inside; the send button stays
+    // beside it. While typing, the mic hides (WhatsApp-style) to give the
+    // text more room.
+    const micBtn = wrap.querySelector('[data-mic]');
+    const canRecord = !!(window.MediaRecorder && navigator.mediaDevices?.getUserMedia);
+    const fitText = () => {
+      text.style.height = 'auto';
+      text.style.height = `${Math.min(text.scrollHeight, 128)}px`;
+      micBtn.classList.toggle('hidden', text.value.trim().length > 0 || !canRecord);
+    };
+    text.addEventListener('input', fitText);
+    text.addEventListener('focus', () => setTimeout(() => wrap.scrollIntoView({ block: 'end' }), 250));
     text.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(pointer: fine)').matches) { e.preventDefault(); send(); }
     });
@@ -730,7 +754,7 @@ export function createChatHub({ supabase, currentUserId, onChange, openLegacyInb
         let att = {};
         if (pendingFile) { status.className = 'text-xs text-slate-500 px-2'; status.textContent = t('chat.uploading'); att = await upload(pendingFile); }
         await insert({ body: body || null, ...att });
-        text.value = ''; text.style.height = 'auto';
+        text.value = ''; fitText();
         pendingFile = null; preview.innerHTML = '';
         status.textContent = '';
         await loadMessages();
@@ -743,8 +767,7 @@ export function createChatHub({ supabase, currentUserId, onChange, openLegacyInb
       }
     }
 
-    // Voice notes
-    const micBtn = wrap.querySelector('[data-mic]');
+    // Voice notes (micBtn is declared above, with the text box)
     const normal = wrap.querySelector('[data-normal]');
     const recBar = wrap.querySelector('[data-recording]');
     const recTime = wrap.querySelector('[data-rec-time]');
@@ -959,6 +982,9 @@ export function createChatHub({ supabase, currentUserId, onChange, openLegacyInb
 
   function open(target) {
     document.body.appendChild(root);
+    vv?.addEventListener('resize', fitViewport);
+    vv?.addEventListener('scroll', fitViewport);
+    fitViewport();
     subscribe();
     if (target === 'requests' || target === 'meetings') showList(target);
     else if (target?.type && target?.id) openThread(target);
@@ -969,6 +995,8 @@ export function createChatHub({ supabase, currentUserId, onChange, openLegacyInb
     window.__copOpenChat = null;
     if (channel) supabase.removeChannel(channel);
     channel = null;
+    vv?.removeEventListener('resize', fitViewport);
+    vv?.removeEventListener('scroll', fitViewport);
     root.remove();
     changed();
   }

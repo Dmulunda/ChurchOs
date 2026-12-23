@@ -505,6 +505,13 @@
         <!-- Visible to every signed-in user regardless of department
              access — courses aren't department-scoped. -->
         <div id="unconditional-nav-group" class="space-y-1 mb-2 pb-2 border-b border-slate-800">
+          <!-- My tasks (js/myTasksPage.js, saas 189): everything given to
+               me -- prayer requests, visitors, visits, documents... -->
+          <button data-tab-target="my-tasks"
+                  class="w-full text-left px-3 py-2 rounded-lg font-medium transition-colors hover:bg-slate-800 flex items-center gap-2">
+            <span data-i18n="nav.myTasks">My tasks</span>
+            <span data-tasks-badge class="hidden ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-bold inline-flex items-center justify-center"></span>
+          </button>
           <button data-tab-target="training" data-nav-group="vpd-academy-nav"
                   class="w-full text-left px-3 py-2 rounded-lg font-medium transition-colors hover:bg-slate-800 flex items-center justify-between gap-2">
             <span data-i18n="nav.training">COP Academy</span>
@@ -524,6 +531,11 @@
           <button data-tab-target="tax" data-i18n="nav.tax"
                   class="w-full text-left px-3 py-2 rounded-lg font-medium transition-colors hover:bg-slate-800">
             Tax / Impôts
+          </button>
+          <!-- Anonymous surveys (js/surveysPage.js, saas 189). -->
+          <button data-tab-target="surveys" data-i18n="nav.surveys"
+                  class="w-full text-left px-3 py-2 rounded-lg font-medium transition-colors hover:bg-slate-800">
+            Surveys
           </button>
           <!-- Events -- same unconditional/everyone-sees-it placement;
                who can actually CREATE one is checked inside
@@ -846,6 +858,20 @@
 
       <!-- Tax / Impôts: running donation totals + official year-end
            receipt once Finance finalizes a year. -->
+      <section data-tab-panel="my-tasks" class="hidden">
+        <h1 class="text-2xl font-bold mb-4" data-i18n="nav.myTasks">My tasks</h1>
+        <div id="my-tasks-content">
+          <p class="text-slate-500 bg-white rounded-xl shadow p-4 sm:p-6" data-i18n="common.loading">Loading…</p>
+        </div>
+      </section>
+
+      <section data-tab-panel="surveys" class="hidden">
+        <h1 class="text-2xl font-bold mb-4" data-i18n="nav.surveys">Surveys</h1>
+        <div id="surveys-content">
+          <p class="text-slate-500 bg-white rounded-xl shadow p-4 sm:p-6" data-i18n="common.loading">Loading…</p>
+        </div>
+      </section>
+
       <section data-tab-panel="tax" class="hidden">
         <h1 class="text-2xl font-bold mb-4" data-i18n="nav.tax">Tax / Impôts</h1>
         <div id="tax-content">

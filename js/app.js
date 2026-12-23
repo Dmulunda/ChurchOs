@@ -2,7 +2,7 @@
 import { supabase } from './supabaseClient.js';
 import { initVersionCheck } from './versionCheck.js';
 import { initLiveBanner } from './components/liveBanner.js';
-import { initNotificationAlerts, stopNotificationAlerts } from './components/notificationAlerts.js';
+import { initNotificationAlerts, stopNotificationAlerts, parseChatTarget } from './components/notificationAlerts.js';
 import { renderSchedulingTab } from './scheduling.js';
 import { renderSongbookTab } from './songbook.js';
 import { renderVoiceExercises } from './components/voiceExercises.js';
@@ -24,6 +24,9 @@ import { renderToolsTab } from './toolsPage.js';
 import { renderTrainingTab } from './training.js';
 import { renderServiceProgramTab } from './serviceProgram.js';
 import { renderTaxTab } from './taxPage.js';
+import { renderSurveysTab, focusSurvey } from './surveysPage.js';
+import { renderMyTasksTab, refreshMyTasksBadge } from './myTasksPage.js';
+import { createDepartmentSettingsModal } from './components/departmentSettingsModal.js';
 import { renderEventsTab } from './eventsPage.js';
 import { renderSmallGroupsTab } from './smallGroupsPage.js';
 import { renderDiscipleshipTab } from './discipleshipPage.js';
@@ -62,7 +65,9 @@ import { renderOwnerTab } from './ownerPage.js';
 import { createGuestOnboardingModal } from './components/guestOnboardingHub.js';
 import { createMemberCaseModal } from './components/memberCaseManager.js';
 import { renderPastorMeetingsTab } from './pastorMeetingsPage.js';
-import { createPrayerRequestModal } from './components/prayerRequests.js';
+import { createPrayerRequestModal, createPrayerRequestQueueModal } from './components/prayerRequests.js';
+import { createPastorMeetingQueueModal } from './components/pastorMeetingRequests.js';
+import { createReimbursementInboxModal } from './components/reimbursementModal.js';
 import { createMemberRegistrationModal } from './components/memberRegistrationModal.js';
 import { createUrgentPrayerCasesModal } from './components/urgentPrayerCases.js';
 import { createChangePasswordModal } from './components/changePasswordModal.js';
@@ -448,6 +453,8 @@ const lazyTabs = {
   training: renderTrainingTab,
   'service-program': renderServiceProgramTab,
   tax: renderTaxTab,
+  surveys: renderSurveysTab,
+  'my-tasks': renderMyTasksTab,
   events: renderEventsTab,
   'small-groups': renderSmallGroupsTab,
   discipleship: renderDiscipleshipTab,
@@ -656,7 +663,7 @@ const TAB_KIND_MAP = {
 // on any of these when a reload fired silently bounced you back to
 // Home/Dashboard -- confirmed by a Site Admin testing this exact
 // scenario on Main (same bug, identical code shape, both fixed here).
-const GLOBAL_STANDALONE_TABS = new Set(['training', 'service-program', 'tax', 'pastor-meetings', 'site-admin', 'owner', 'events', 'flyers', 'pastoral-dashboard', 'small-groups', 'calendar', 'discipleship', 'insights', 'sermons', 'documents', 'visits', 'inventory']);
+const GLOBAL_STANDALONE_TABS = new Set(['my-tasks', 'training', 'service-program', 'tax', 'surveys', 'pastor-meetings', 'site-admin', 'owner', 'events', 'flyers', 'pastoral-dashboard', 'small-groups', 'calendar', 'discipleship', 'insights', 'sermons', 'documents', 'visits', 'inventory']);
 
 function resolveLandingTab(previousTabName, active, isChoir) {
   const mapping = TAB_KIND_MAP[previousTabName];
@@ -880,7 +887,13 @@ function nestDepartmentPages(activeKey) {
   wrap.className = 'dept-subnav';
   deptNavGroups.forEach((g) => wrap.appendChild(g));
   row.after(wrap);
+  // The active ministry's pages fold away (tap the ministry again);
+  // a small arrow shows which way.
+  wrap.classList.toggle('hidden', deptSubnavCollapsed);
+  row.setAttribute('aria-expanded', String(!deptSubnavCollapsed));
+  row.insertAdjacentHTML('beforeend', `<span data-subnav-chevron class="ml-auto text-slate-400 text-xs transition-transform ${deptSubnavCollapsed ? '-rotate-90' : ''}" aria-hidden="true">▾</span>`);
 }
+let deptSubnavCollapsed = false;
 
 function populateDepartmentSwitcher() {
   deptNavGroups.forEach((g) => deptNavAnchor.parentNode.insertBefore(g, deptNavAnchor.nextSibling));
@@ -923,6 +936,16 @@ let landOnDepartmentHome = false;
 departmentSwitcherListEl.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-dept-key]');
   if (!btn) return;
+  // Tapping the ministry that is already open only folds/unfolds its
+  // pages -- it no longer reloads or switches anything.
+  if (btn.dataset.deptKey === getActiveDepartment()?.key && btn.nextElementSibling?.classList.contains('dept-subnav')) {
+    deptSubnavCollapsed = !deptSubnavCollapsed;
+    btn.nextElementSibling.classList.toggle('hidden', deptSubnavCollapsed);
+    btn.setAttribute('aria-expanded', String(!deptSubnavCollapsed));
+    btn.querySelector('[data-subnav-chevron]')?.classList.toggle('-rotate-90', deptSubnavCollapsed);
+    return;
+  }
+  deptSubnavCollapsed = false;
   landOnDepartmentHome = true;
   handleDepartmentSwitch(btn.dataset.deptKey).finally(() => { landOnDepartmentHome = false; });
 });
@@ -1276,7 +1299,9 @@ function buildQuickAccessItems() {
   const isChoir = active?.key === 'choir';
   const items = [
     { icon: '📖', label: t('nav.serviceProgram'), tab: 'service-program' },
+    { icon: '📌', label: t('nav.myTasks'), tab: 'my-tasks' },
     { icon: '🧾', label: t('nav.tax'), tab: 'tax' },
+    { icon: '📝', label: t('nav.surveys'), tab: 'surveys' },
   ];
   if (canSeePastoralDashboardClient()) items.push({ icon: '🧑‍🤝‍🧑', label: t('sidebar.pastoralDashboard'), tab: 'pastoral-dashboard' });
   // Plan-gated -- a dead-end tile for a feature the tenant's plan
@@ -1469,6 +1494,7 @@ function updateSidebarToolsSelect() {
       // see sql/042 and sql/043's RLS — so any department admin gets
       // these, not just the pastoral team's oversight hubs.
       if (active.role === 'admin' || active.role === 'super_admin') {
+        options.push({ value: 'department-settings', label: `⚙️ ${t('deptSettings.title')}` });
         options.push({ value: 'guest-cases', label: t('sidebar.guestCases') });
         options.push({ value: 'member-cases', label: t('sidebar.memberCases') });
       }
@@ -1607,11 +1633,22 @@ function runSidebarTool(value) {
       currentUserId,
       title: t('monthlyReport.titleFor', { department: departmentLabel(active.key) }),
     }).open();
+  } else if (value === 'department-settings' && active) {
+    createDepartmentSettingsModal({
+      supabase: effectiveSupabase,
+      department: active,
+      currentUserId,
+      onSaved: async () => {
+        await loadLabelOverrides();
+        populateDepartmentSwitcher();
+        applyStaticTranslations();
+      },
+    }).open();
   } else if (value === 'guest-cases' && active) {
     createGuestOnboardingModal({
       supabase: effectiveSupabase,
       currentUserId,
-      scope: { type: 'department', departmentId: active.id },
+      scope: { type: 'department', departmentId: active.id, all: isAnyDeptAdmin(), canAssign: true },
     }).open();
   } else if (value === 'member-cases' && active) {
     createMemberCaseModal({
@@ -2006,16 +2043,138 @@ localStorage.removeItem('choir-hub-session-started-at');
 // since navigated to themselves.
 async function applyDeepLinkFromUrl() {
   const params = new URLSearchParams(window.location.search);
+  if (!params.get('open') && !params.get('panel')) return;
+  await applyDeepLink(params);
+  history.replaceState(null, '', window.location.pathname + window.location.hash);
+}
+
+// Opens ?open=<tab>[&dept=<key>][&date=YYYY-MM-DD][&focus=<id>] --
+// from the address bar, a tapped notification in the list
+// (notificationsModal.js) or a tapped phone alert (sw.js). date/focus
+// then scroll to that day or item and highlight it.
+async function applyDeepLink(params) {
   const openTab = params.get('open');
-  if (!openTab) return;
+  const panel = params.get('panel');
+  if (!openTab && !panel) return;
 
   const deptKey = params.get('dept');
   if (deptKey && getMyDepartments().some((d) => d.key === deptKey)) {
     await handleDepartmentSwitch(deptKey);
   }
-  if (lazyTabs[openTab]) activateTab(openTab);
+  if (openTab === 'surveys' && /^[0-9a-f-]{36}$/i.test(params.get('focus') || '')) {
+    focusSurvey(params.get('focus'));
+    loadedTabs.delete('surveys');
+    activateTab('surveys');
+    return;
+  }
+  if (lazyTabs[openTab]) {
+    // Force a fresh render so the item that changed is really there.
+    if (params.get('date') || params.get('focus') || panel) loadedTabs.delete(openTab);
+    activateTab(openTab);
+  }
+  const date = params.get('date');
+  const focus = params.get('focus');
+  if (panel) { openDeepLinkPanel(panel, { focus }); return; }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date || '') || /^[0-9a-f-]{36}$/i.test(focus || '')) {
+    focusDeepLinkTarget({ date, focus });
+  }
+}
 
-  history.replaceState(null, '', window.location.pathname + window.location.hash);
+// &panel=<name> from a notification (sql/196): opens the list where the
+// request is handled -- the prayer queue, pastor meeting requests, the
+// newcomer follow-up list, reimbursements -- or scrolls to a section of
+// the tab that just opened (data-deeplink="<name>": approvals, fund-requests).
+function isAnyDeptAdmin() {
+  return ['admin', 'super_admin'].includes(getActiveDepartment()?.role) || getMyDepartments().some((d) => d.role === 'admin');
+}
+
+function openDeepLinkPanel(panel, { focus } = {}) {
+  const supabase = getEffectiveSupabase();
+  const focusId = /^[0-9a-f-]{36}$/i.test(focus || '') ? focus : null;
+  if (panel === 'prayer-queue') { createPrayerRequestQueueModal({ supabase }).open(); return; }
+  if (panel === 'pastor-meetings') { createPastorMeetingQueueModal({ supabase }).open(); return; }
+  if (panel === 'reimbursements') { createReimbursementInboxModal({ supabase, adminUserId: currentUserId }).open(); return; }
+  if (panel === 'guest-cases') {
+    const active = getActiveDepartment();
+    const pastoral = PASTORAL_TEAM_ROLES.includes(getGlobalRole()) && !isActingAsStandardUser();
+    createGuestOnboardingModal({
+      supabase,
+      currentUserId,
+      // Department admins see every visitor (sql/197); a member who is
+      // only in charge of some sees just those.
+      scope: pastoral || !active ? { type: 'pastoral' } : { type: 'department', departmentId: active.id, all: isAnyDeptAdmin(), canAssign: isAnyDeptAdmin() || ['secretary'].includes(active.role) },
+      focusId,
+    }).open();
+    return;
+  }
+  const started = Date.now();
+  const tick = () => {
+    const el = document.querySelector(`[data-deeplink="${CSS.escape(panel)}"]`);
+    if (el && el.offsetParent) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('ring-4', 'ring-amber-400', 'ring-offset-2', 'transition');
+      setTimeout(() => el.classList.remove('ring-4', 'ring-amber-400', 'ring-offset-2'), 4000);
+      return;
+    }
+    if (Date.now() - started < 6000) setTimeout(tick, 250);
+  };
+  setTimeout(tick, 300);
+}
+
+window.addEventListener('cop:open-link', (e) => {
+  try {
+    const url = new URL(String(e.detail || ''), window.location.href);
+    if (url.pathname.endsWith('live.html')) { window.location.href = url.href; return; }
+    const chat = url.searchParams.get('chat');
+    if (chat && !url.searchParams.get('open')) { window.__copOpenChatHandler?.(parseChatTarget(chat)); return; }
+    applyDeepLink(url.searchParams);
+  } catch { /* bad link: stay where we are */ }
+});
+
+// Waits (up to ~6s) for the tab to render, then scrolls to the exact
+// item (data-focus-id) or the first thing on that date and flashes it.
+function focusDeepLinkTarget({ date, focus }) {
+  const dateTexts = date ? dateVariants(date) : [];
+  const started = Date.now();
+  const tick = () => {
+    const panel = document.querySelector('[data-tab-panel]:not(.hidden), main') || document.body;
+    let el = focus ? panel.querySelector(`[data-focus-id="${CSS.escape(focus)}"]`) : null;
+    if (!el && date) el = panel.querySelector(`[data-date="${CSS.escape(date)}"]`);
+    if (!el && dateTexts.length) el = findElementWithText(panel, dateTexts);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('ring-4', 'ring-amber-400', 'ring-offset-2', 'rounded-lg', 'transition');
+      setTimeout(() => el.classList.remove('ring-4', 'ring-amber-400', 'ring-offset-2'), 4000);
+      return;
+    }
+    if (Date.now() - started < 6000) setTimeout(tick, 250);
+  };
+  setTimeout(tick, 300);
+}
+
+function dateVariants(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const out = [iso, `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`];
+  ['fr-CA', 'en-CA'].forEach((loc) => {
+    out.push(dt.toLocaleDateString(loc, { day: 'numeric', month: 'long' }));
+    out.push(dt.toLocaleDateString(loc, { month: 'short', day: 'numeric' }));
+  });
+  return [...new Set(out)];
+}
+
+function findElementWithText(root, texts) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    const value = node.nodeValue.toLowerCase();
+    if (!node.parentElement?.offsetParent) continue;
+    if (texts.some((tx) => value.includes(tx.toLowerCase()))) {
+      // Highlight the item's card, not just the date text.
+      return node.parentElement.closest('.border, li, tr, article') || node.parentElement;
+    }
+  }
+  return null;
 }
 
 async function showApp(session, { isFreshSignIn = false } = {}) {
@@ -2155,6 +2314,8 @@ async function showApp(session, { isFreshSignIn = false } = {}) {
   populateDepartmentSwitcher();
   applyActiveDepartment();
   await applyDeepLinkFromUrl();
+  // Count of things given to me (My tasks, sql/199) on the menu.
+  refreshMyTasksBadge().catch(() => {});
   updateRoleSwitcherUI();
   updateViewAsUI();
   updatePreviewAsMemberUI();

@@ -29,6 +29,7 @@ export async function renderMembersTab() {
   if (activeDepartment) {
     const approvalsCard = document.createElement('div');
     approvalsCard.className = 'bg-white rounded-xl shadow p-4 sm:p-6 mb-6';
+    approvalsCard.dataset.deeplink = 'approvals';
     approvalsCard.innerHTML = `<h2 class="text-lg font-semibold mb-4">${t('approvals.title')}</h2><div data-el="list"></div>`;
     container.appendChild(approvalsCard);
     renderDepartmentApprovals(approvalsCard.querySelector('[data-el="list"]'), {

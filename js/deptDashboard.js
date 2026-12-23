@@ -21,6 +21,7 @@ import { renderMyPreachingWidget } from './components/myPreachingWidget.js';
 import { renderMyReminders } from './components/homeFeed.js';
 import { renderChurchProgramBoard } from './components/churchProgramBoard.js';
 import { createPrayerRequestQueueModal } from './components/prayerRequests.js';
+import { createGuestOnboardingModal } from './components/guestOnboardingHub.js';
 import { ensureAgreementsSigned } from './components/agreementSigningModal.js';
 import { renderMeetingControls } from './components/videoMeeting.js';
 import { t, departmentLabel, departmentIcon, getLang } from './i18n.js';
@@ -191,6 +192,7 @@ export async function renderDeptDashboardTab() {
   if (canAdminister) {
     const approvalsCard = document.createElement('div');
     approvalsCard.className = 'bg-white rounded-xl border border-slate-100 p-4';
+    approvalsCard.dataset.deeplink = 'approvals';
     approvalsCard.innerHTML = `<h2 class="text-[12.5px] font-bold text-slate-900 mb-2.5">⏳ ${t('approvals.title')}</h2><div data-el="list"></div>`;
     widgetGridEl.appendChild(approvalsCard);
     renderDepartmentApprovals(approvalsCard.querySelector('[data-el="list"]'), {
@@ -199,6 +201,14 @@ export async function renderDeptDashboardTab() {
       adminUserId: user.id,
     });
   }
+
+  // Newcomer follow-up (sql/196): shown to this department's leaders and
+  // to anyone in charge of a newcomer, whenever someone is waiting.
+  renderFollowUpCard(widgetGridEl, {
+    supabase, active, userId: user.id, canAssign: canManageDept,
+    // Any department admin follows every visitor (sql/197).
+    allVisitors: canAdminister || getMyDepartments().some((d) => d.role === 'admin'),
+  });
 
   if (active.key === 'welcoming_socialisation') {
     const guestDashboardEl = document.createElement('div');
@@ -246,4 +256,31 @@ function escapeHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;
   return div.innerHTML;
+}
+
+async function renderFollowUpCard(gridEl, { supabase, active, userId, canAssign, allVisitors }) {
+  let query = supabase.from('guest_follow_ups')
+    .select('id, created_at, last_contact_at, assigned_to')
+    .is('removed_at', null).is('graduated_at', null).is('follow_up_completed_at', null);
+  if (!allVisitors) query = query.or(`assigned_department_id.eq.${active.id},assigned_to.eq.${userId}`);
+  const { data, error } = await query;
+  if (error || !data || data.length === 0) return;
+  const days = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  const late = data.filter((g) => !g.last_contact_at && days(g.created_at) >= 2).length;
+  const mine = data.filter((g) => g.assigned_to === userId).length;
+  const card = document.createElement('div');
+  card.className = `bg-white rounded-xl border p-4 ${late ? 'border-rose-200' : 'border-slate-100'}`;
+  card.dataset.deeplink = 'guest-cases';
+  card.innerHTML = `
+    <h2 class="text-[12.5px] font-bold text-slate-900 mb-2">🤝 ${t('guestHub.card.title')}</h2>
+    <div class="flex gap-4 text-sm mb-3">
+      <div><span class="text-lg font-bold text-slate-900">${data.length}</span> <span class="text-slate-500">${t('guestHub.summary.open')}</span></div>
+      <div><span class="text-lg font-bold ${late ? 'text-rose-600' : 'text-slate-900'}">${late}</span> <span class="text-slate-500">${t('guestHub.summary.late')}</span></div>
+      <div><span class="text-lg font-bold text-indigo-700">${mine}</span> <span class="text-slate-500">${t('guestHub.summary.mine')}</span></div>
+    </div>
+    <button type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">${t('guestHub.card.open')}</button>`;
+  card.querySelector('button').addEventListener('click', () => {
+    createGuestOnboardingModal({ supabase, currentUserId: userId, scope: { type: 'department', departmentId: active.id, all: allVisitors, canAssign: canAssign || allVisitors } }).open();
+  });
+  gridEl.prepend(card);
 }

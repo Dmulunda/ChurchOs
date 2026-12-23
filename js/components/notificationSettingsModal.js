@@ -29,6 +29,14 @@ const PREFERENCE_TYPES = [
   { type: 'support_reply', labelKey: 'notifications.type.supportReply' },
   { type: 'pastor_meeting_booked', labelKey: 'notifications.type.pastorMeetingBooked' },
   { type: 'guest_follow_up_reminder', labelKey: 'notifications.type.guestFollowUpReminder' },
+  { type: 'schedule_posted', labelKey: 'notifications.type.schedulePosted' },
+  { type: 'schedule_changed', labelKey: 'notifications.type.scheduleChanged' },
+  { type: 'prayer_request', labelKey: 'notifications.type.prayerRequest' },
+  { type: 'join_request', labelKey: 'notifications.type.joinRequest' },
+  { type: 'finance_request', labelKey: 'notifications.type.financeRequest' },
+  { type: 'request_update', labelKey: 'notifications.type.requestUpdate' },
+  { type: 'survey', labelKey: 'notifications.type.survey' },
+  { type: 'task_assigned', labelKey: 'notifications.type.taskAssigned' },
   // Automatic reminders (sql/saas_platform/142). Email defaults ON for
   // these (the server treats "no saved preference" as email on), so the
   // checkbox default matches. Only listed once that migration is applied.

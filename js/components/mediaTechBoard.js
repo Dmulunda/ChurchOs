@@ -311,7 +311,7 @@ export function renderMediaTechBoard(container, { supabase, departmentId, canAdm
     formStatusEl.textContent = '';
     load();
     if (toInsert.length > 0 || toDeleteIds.length > 0) {
-      notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBodyDate', { date }));
+      notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBodyDate', { date }), { kind: 'schedule', date });
     }
   }
 

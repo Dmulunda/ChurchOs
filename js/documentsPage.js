@@ -8,6 +8,7 @@ import { getEffectiveSupabase, getMyDepartments } from './departments.js';
 import { t, formatDate, departmentLabel } from './i18n.js';
 import { attachAiWriter } from './components/aiWriter.js';
 import { markSeen, attachSeenBy } from './components/seenBy.js';
+import { openPersonPicker } from './myTasksPage.js';
 
 const BUCKET = 'church-documents';
 const KINDS = ['minutes', 'file', 'link'];
@@ -118,6 +119,7 @@ export async function renderDocumentsTab() {
               <p class="text-xs text-slate-500 mt-0.5">${d.kind === 'minutes' && d.meeting_date ? `${t('documents.meetingOn', { date: formatDate(d.meeting_date) })} · ` : ''}${t('documents.updated', { date: formatDate(d.updated_at) })}</p>
             </button>
             <div class="flex flex-wrap items-center gap-1">${badge(d)}
+              <button type="button" data-send-doc="${d.id}" class="ml-1 px-2 py-0.5 rounded border border-indigo-200 text-indigo-700 text-xs" title="${escapeHtml(t('tasks.sendDocHint'))}">➡️ ${t('tasks.sendDoc')}</button>
               ${canManage(d.department_id) ? `<button type="button" data-edit="${d.id}" class="ml-1 px-2 py-0.5 rounded border border-slate-300 text-xs">${t('common.edit')}</button>
               <button type="button" data-archive="${d.id}" class="px-2 py-0.5 rounded border border-rose-200 text-rose-700 text-xs">${t('documents.archive')}</button>` : ''}
             </div>
@@ -129,6 +131,21 @@ export async function renderDocumentsTab() {
     // "Seen by" (sql/174): authors/managers see who opened each item.
     attachSeenBy(supabase, 'document', [...listEl.querySelectorAll('[data-doc]')]
       .map((el) => ({ id: el.dataset.doc, el: el.querySelector('.flex.flex-wrap.items-center.gap-1') })));
+    // Give a document to someone: it appears in their My tasks (sql/199)
+    // and they can open it even if it isn't normally visible to them.
+    listEl.querySelectorAll('[data-send-doc]').forEach((b) => b.addEventListener('click', () => {
+      const d = docs.find((x) => x.id === b.dataset.sendDoc);
+      openPersonPicker(supabase, {
+        title: t('tasks.sendDocTitle', { title: d.title }),
+        exclude: user.id,
+        onPick: async (personId, note) => {
+          const { error: e } = await supabase.from('task_assignments').insert({
+            kind: 'document', ref_id: d.id, title: d.title, note: note || null, assigned_to: personId, assigned_by: user.id,
+          });
+          return e ? e.message : null;
+        },
+      });
+    }));
     listEl.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
       renderForm(docs.find((x) => x.id === b.dataset.edit));
       formEl.scrollIntoView({ behavior: 'smooth', block: 'start' });

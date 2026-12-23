@@ -11,6 +11,7 @@
 import { getEffectiveSupabase, getActiveDepartment, getMyDepartments } from '../departments.js';
 import { t, formatDate, formatMoney, departmentLabel } from '../i18n.js';
 import { confirmDialog } from './confirmDialog.js';
+import { uploadPhoto, photoUrl, removePhoto, photoFieldHtml, wirePhotoField, openPhoto, hasColumn } from '../utils/photoUpload.js';
 
 const CONDITIONS = ['working', 'needs_repair', 'missing'];
 const CONDITION_CLASSES = {
@@ -83,6 +84,8 @@ export async function renderInventoryPage() {
 async function renderEquipment(container, { departmentId, canManage, rerender }) {
   const supabase = getEffectiveSupabase();
   const extended = await equipmentExtendedAvailable();
+  // sql/199: a photo per article (taken with the phone camera).
+  const withPhotos = await hasColumn(supabase, 'equipment_items', 'photo_path');
   const churchWide = !departmentId;
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -171,7 +174,8 @@ async function renderEquipment(container, { departmentId, canManage, rerender })
       return `
         <div class="bg-white border border-slate-200 rounded-lg p-3" data-item-id="${item.id}">
           <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
+            ${item.photo_path ? `<button type="button" data-action="photo" class="shrink-0"><img src="${photoUrl(supabase, item.photo_path)}" alt="" loading="lazy" class="w-14 h-14 object-cover rounded-lg border border-slate-200" /></button>` : ''}
+            <div class="min-w-0 flex-1">
               <p class="text-sm font-medium text-slate-700">${escapeHtml(item.name)} ${item.category ? `<span class="text-xs text-slate-400">(${escapeHtml(item.category)})</span>` : ''}</p>
               <p class="text-xs text-slate-500">${meta}</p>
               ${maintDue(item) ? `<p class="text-xs text-amber-700 mt-0.5">🔧 ${t('inventory.maintenanceOn', { date: formatDate(item.next_maintenance_on) })}</p>` : ''}
@@ -231,9 +235,12 @@ async function renderEquipment(container, { departmentId, canManage, rerender })
         const ok = await confirmDialog({ message: t('equipment.confirmDelete', { name: item.name }), danger: true });
         if (!ok) return;
         const { error: err } = await supabase.from('equipment_items').delete().eq('id', id);
-        if (err) alert(err.message); else rerender();
+        if (err) { alert(err.message); return; }
+        removePhoto(supabase, item.photo_path);
+        rerender();
       });
       card.querySelector('[data-action="edit"]')?.addEventListener('click', () => renderItemForm(item));
+      card.querySelector('[data-action="photo"]')?.addEventListener('click', () => openPhoto(photoUrl(supabase, item.photo_path), item.name));
       card.querySelector('[data-action="maint"]')?.addEventListener('click', () => renderMaintenance(item, slot));
     });
   }
@@ -245,6 +252,11 @@ async function renderEquipment(container, { departmentId, canManage, rerender })
         ${field('name', t('inventory.name'), 'text', item?.name)}
         ${field('category', t('inventory.category'), 'text', item?.category)}
         ${field('storage_location', t('inventory.location'), 'text', item?.storage_location)}
+        <label class="text-xs text-slate-600">${t('inventory.condition')}
+          <select name="condition" class="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm">
+            ${CONDITIONS.map((c) => `<option value="${c}" ${(item?.condition || 'working') === c ? 'selected' : ''}>${t(`equipment.condition.${c}`)}</option>`).join('')}
+          </select></label>
+        ${withPhotos ? `<div class="sm:col-span-2">${photoFieldHtml(t('inventory.photo'), photoUrl(supabase, item?.photo_path))}</div>` : ''}
         ${extended ? `
           ${field('quantity', t('inventory.quantity'), 'number', item?.quantity ?? 1)}
           ${field('serial_number', t('inventory.serial'), 'text', item?.serial_number)}
@@ -260,6 +272,7 @@ async function renderEquipment(container, { departmentId, canManage, rerender })
         </div>
       </form>`;
     const form = formEl.querySelector('form');
+    const getPhoto = withPhotos ? wirePhotoField(form) : () => null;
     form.querySelector('[data-action="cancel"]').addEventListener('click', () => { formEl.innerHTML = ''; });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -270,8 +283,18 @@ async function renderEquipment(container, { departmentId, canManage, rerender })
         name,
         category: f.category.value.trim() || null,
         storage_location: f.storage_location.value.trim() || null,
+        condition: f.condition.value,
         updated_at: new Date().toISOString(),
       };
+      const photoFile = getPhoto();
+      if (photoFile) {
+        try {
+          row.photo_path = await uploadPhoto(supabase, photoFile, `equipment/${item?.department_id || departmentId || 'church'}`);
+        } catch (photoErr) {
+          form.querySelector('[data-el="msg"]').textContent = t('inventory.photoFailed', { message: photoErr.message });
+          return;
+        }
+      }
       if (extended) Object.assign(row, {
         quantity: Math.max(0, Number(f.quantity.value) || 0),
         serial_number: f.serial_number.value.trim() || null,
@@ -285,6 +308,7 @@ async function renderEquipment(container, { departmentId, canManage, rerender })
         ? await supabase.from('equipment_items').update(row).eq('id', item.id)
         : await supabase.from('equipment_items').insert({ ...row, department_id: departmentId });
       if (err) { form.querySelector('[data-el="msg"]').textContent = err.message; return; }
+      if (item && row.photo_path && item.photo_path) removePhoto(supabase, item.photo_path);
       rerender();
     });
     formEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });

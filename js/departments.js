@@ -57,7 +57,7 @@ export async function loadMyDepartments(userId, { allowedDepartmentKeys } = {}) 
     supabase.from('profiles').select('global_role').eq('id', userId).single(),
     supabase
       .from('department_memberships')
-      .select('role, departments ( id, key, name, kind, meeting_link, icon )')
+      .select('role, hide_sensitive, departments ( id, key, name, kind, meeting_link, icon )')
       .eq('user_id', userId)
       .eq('status', 'approved'),
   ]);
@@ -65,7 +65,8 @@ export async function loadMyDepartments(userId, { allowedDepartmentKeys } = {}) 
   globalRole = profile?.global_role || null;
   literalDepartments = (memberships || [])
     .filter((m) => m.departments)
-    .map((m) => ({ ...m.departments, role: m.role }))
+    // restricted: a Leader (sql/199) -- admin rights, no prayer requests.
+    .map((m) => ({ ...m.departments, role: m.role, restricted: !!m.hide_sensitive }))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   if (globalRole) {

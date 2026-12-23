@@ -206,7 +206,7 @@ export function renderShiftBoard(container, { supabase, departmentId, canAdminis
     form.reset();
     formStatusEl.textContent = '';
     load();
-    notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBody', { date, title }));
+    notifyDepartment(supabase, departmentId, t('notifications.newSchedule'), t('notifications.newScheduleBody', { date, title }), { kind: 'schedule', date, focusId: shift.id });
   }
 
   async function load() {
@@ -236,7 +236,7 @@ export function renderShiftBoard(container, { supabase, departmentId, canAdminis
     listEl.innerHTML = data.map((shift) => {
       const assignments = (shift.department_shift_assignments || []).filter((a) => a.assignee?.full_name);
       return `
-        <div class="border border-slate-200 rounded-lg p-3">
+        <div class="border border-slate-200 rounded-lg p-3" data-focus-id="${shift.id}" data-date="${escapeHtml(shift.date)}">
           <div class="flex items-baseline justify-between gap-3">
             <div class="font-medium text-slate-800">${escapeHtml(shift.title)}</div>
             <div class="flex items-center gap-3 shrink-0">

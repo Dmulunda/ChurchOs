@@ -43,11 +43,27 @@ export const USER_STATUSES = ['new_guest', 'visitor_other_church', 'out_of_city'
 // tab mounts this directly) plus a thin modal wrapper around it, same
 // split userManager.js's renderUserManager/createUserManagerModal
 // already uses.
-export function renderGuestOnboardingHub(container, { supabase, currentUserId, scope = { type: 'pastoral' } }) {
+// Follow-up rhythm (sql/196): first contact within 2 days; the person in
+// charge is reminded after 2 days, the pastoral team after 7.
+const FIRST_CONTACT_DAYS = 2;
+const CONTACT_METHODS = ['call', 'text', 'whatsapp', 'visit', 'email', 'in_person'];
+const CONTACT_OUTCOMES = ['reached', 'no_answer', 'left_message', 'wrong_number'];
+const METHOD_ICONS = { call: '📞', text: '💬', whatsapp: '🟢', visit: '🏠', email: '✉️', in_person: '🤝' };
+const daysSince = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+
+export function renderGuestOnboardingHub(container, { supabase, currentUserId, scope = { type: 'pastoral' }, focusId = null }) {
   const bodyEl = container;
 
   let departments = [];
-  let followUpOnly = false;
+  // A department's list opens on the people still waiting; the pastoral
+  // view keeps everything (it also lists members without a department).
+  let followUpOnly = scope.type === 'department';
+  let mineOnly = false;
+  let pendingFocus = focusId;
+  let peopleByDept = new Map(); // department id -> [{ id, full_name }] who can be put in charge
+  let adminAssignees = null; // every admin who can follow a visitor up (sql/197)
+  const names = new Map();
+  const openIds = new Set(); // details left open stay open after a reload
   // Lazily built on first use -- a guest case's captured name/email/
   // phone pre-fills the same "Add User" flow every other account in
   // this app goes through (userCreatorModal.js), rather than a
@@ -65,17 +81,32 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
   async function load() {
     bodyEl.innerHTML = `<p class="text-sm text-slate-500">${t('common.loading')}</p>`;
 
-    let leadsQuery = supabase
-      .from('guest_follow_ups')
-      .select('id, full_name, phone, email, city, referral_source, referred_by_name, age_range, prayer_request, wants_pastor_meeting, home_church, user_id, status, user_status, assigned_department_id, notes, source, created_at, follow_up_completed_at, follow_up_completed_by, follow_up_note')
-      .is('removed_at', null)
-      .is('graduated_at', null)
-      .order('created_at', { ascending: false });
-    if (scope.type === 'department') leadsQuery = leadsQuery.eq('assigned_department_id', scope.departmentId);
+    const BASE_COLS = 'id, full_name, phone, email, city, referral_source, referred_by_name, age_range, prayer_request, wants_pastor_meeting, home_church, user_id, status, user_status, assigned_department_id, notes, source, created_at, follow_up_completed_at, follow_up_completed_by, follow_up_note';
+    const leadsQuery = (withFollowUp) => {
+      let q = supabase
+        .from('guest_follow_ups')
+        .select(withFollowUp ? `${BASE_COLS}, assigned_to, assigned_at, last_contact_at, contact_count` : BASE_COLS)
+        .is('removed_at', null)
+        .is('graduated_at', null)
+        .order('created_at', { ascending: false });
+      // scope.all: a department admin looking at every visitor (sql/197).
+      if (scope.type === 'department' && !scope.all) {
+        q = withFollowUp
+          ? q.or(`assigned_department_id.eq.${scope.departmentId},assigned_to.eq.${currentUserId}`)
+          : q.eq('assigned_department_id', scope.departmentId);
+      }
+      return q;
+    };
+    // Falls back to the older columns if the database doesn't have the
+    // follow-up ones yet (sql/196 not applied).
+    const loadLeads = async () => {
+      const first = await leadsQuery(true);
+      return first.error && /assigned_to|last_contact_at|contact_count|assigned_at/.test(first.error.message) ? leadsQuery(false) : first;
+    };
 
     const [{ data: depts }, { data: leads, error: leadsError }, unassignedResult] = await Promise.all([
       supabase.from('departments').select('id, key, name').order('name'),
-      leadsQuery,
+      loadLeads(),
       scope.type === 'pastoral'
         ? Promise.all([
             supabase.from('profiles').select('id, full_name, created_at, global_role, profile_emails ( email )').is('removed_at', null).order('created_at', { ascending: false }),
@@ -96,9 +127,40 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
     const [{ data: transfers }, { data: notesRows }] = leadIds.length > 0
       ? await Promise.all([
           supabase.from('guest_follow_up_transfers').select('guest_follow_up_id, from_department_id, to_department_id, note, created_at').in('guest_follow_up_id', leadIds).order('created_at'),
-          supabase.from('guest_follow_up_notes').select('guest_follow_up_id, author_id, note, created_at').in('guest_follow_up_id', leadIds).order('created_at'),
+          supabase.from('guest_follow_up_notes').select('guest_follow_up_id, author_id, note, created_at, method, outcome').in('guest_follow_up_id', leadIds).order('created_at'),
         ])
       : [{ data: [] }, { data: [] }];
+
+    // Who can be put in charge: the approved members of each department
+    // holding a case, plus names for whoever is already in charge or
+    // wrote a note.
+    const deptIds = [...new Set(rows.map((r) => r.assigned_department_id).filter(Boolean))];
+    peopleByDept = new Map();
+    // Anyone can be given to any admin (pastoral team + every department
+    // admin, sql/197); members of the visitor's department are the fallback.
+    adminAssignees = null;
+    const { data: admins, error: adminsError } = await supabase.rpc('follow_up_assignees');
+    if (!adminsError && admins) {
+      adminAssignees = admins.map((a) => ({ id: a.id, full_name: a.full_name, departments: a.departments }));
+      admins.forEach((a) => names.set(a.id, a.full_name));
+    }
+    if (!adminAssignees && deptIds.length > 0) {
+      const { data: members } = await supabase.from('department_memberships')
+        .select('department_id, user_id, profiles!user_id ( full_name, removed_at )')
+        .in('department_id', deptIds).eq('status', 'approved');
+      (members || []).forEach((m) => {
+        if (!m.profiles || m.profiles.removed_at) return;
+        names.set(m.user_id, m.profiles.full_name);
+        if (!peopleByDept.has(m.department_id)) peopleByDept.set(m.department_id, []);
+        peopleByDept.get(m.department_id).push({ id: m.user_id, full_name: m.profiles.full_name });
+      });
+      peopleByDept.forEach((list) => list.sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '')));
+    }
+    const unknownIds = [...new Set([...rows.map((r) => r.assigned_to), ...(notesRows || []).map((n) => n.author_id)].filter((id) => id && !names.has(id)))];
+    if (unknownIds.length > 0) {
+      const { data: profs } = await supabase.from('profiles').select('id, full_name').in('id', unknownIds);
+      (profs || []).forEach((p) => names.set(p.id, p.full_name));
+    }
     const transfersByLead = new Map();
     (transfers || []).forEach((tr) => {
       if (!transfersByLead.has(tr.guest_follow_up_id)) transfersByLead.set(tr.guest_follow_up_id, []);
@@ -143,17 +205,46 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
       rows = [...rows, ...unassignedProfiles];
     }
 
-    const filterWrap = document.createElement('label');
-    filterWrap.className = 'flex items-center gap-1.5 text-sm text-slate-600 mb-3';
-    filterWrap.innerHTML = `<input type="checkbox" data-el="follow-up-filter" ${followUpOnly ? 'checked' : ''} /> ${t('guestHub.followUpFilterLabel')}`;
+    // At a glance: who is waiting, who is late, what's mine.
+    const open = rows.filter((r) => r.id !== null && !r.follow_up_completed_at);
+    const late = open.filter((r) => !r.last_contact_at && daysSince(r.created_at) >= FIRST_CONTACT_DAYS);
+    const mine = open.filter((r) => r.assigned_to === currentUserId);
+    const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+    const doneThisMonth = rows.filter((r) => r.follow_up_completed_at && new Date(r.follow_up_completed_at) >= monthStart);
+    const summary = document.createElement('div');
+    summary.className = 'grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3';
+    const tile = (n, label, cls) => `<div class="rounded-lg px-3 py-2 ${cls}"><div class="text-xl font-bold">${n}</div><div class="text-xs">${escapeHtml(label)}</div></div>`;
+    summary.innerHTML = tile(open.length, t('guestHub.summary.open'), 'bg-slate-100 text-slate-800')
+      + tile(late.length, t('guestHub.summary.late'), late.length ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-800')
+      + tile(mine.length, t('guestHub.summary.mine'), 'bg-indigo-50 text-indigo-800')
+      + tile(doneThisMonth.length, t('guestHub.summary.doneMonth'), 'bg-emerald-50 text-emerald-800');
+
+    const filterWrap = document.createElement('div');
+    filterWrap.className = 'flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600 mb-3';
+    filterWrap.innerHTML = `
+      <label class="flex items-center gap-1.5"><input type="checkbox" data-el="follow-up-filter" ${followUpOnly ? 'checked' : ''} /> ${t('guestHub.followUpFilterLabel')}</label>
+      <label class="flex items-center gap-1.5"><input type="checkbox" data-el="mine-filter" ${mineOnly ? 'checked' : ''} /> ${t('guestHub.mineOnly')}</label>`;
     bodyEl.innerHTML = '';
+    bodyEl.appendChild(summary);
     bodyEl.appendChild(filterWrap);
     filterWrap.querySelector('[data-el="follow-up-filter"]').addEventListener('change', (e) => {
       followUpOnly = e.target.checked;
       load();
     });
+    filterWrap.querySelector('[data-el="mine-filter"]').addEventListener('change', (e) => {
+      mineOnly = e.target.checked;
+      load();
+    });
 
-    const displayRows = followUpOnly ? rows.filter((r) => r.id !== null && !r.follow_up_completed_at) : rows;
+    let displayRows = followUpOnly ? rows.filter((r) => r.id !== null && !r.follow_up_completed_at) : rows;
+    if (mineOnly) displayRows = displayRows.filter((r) => r.assigned_to === currentUserId);
+    // Most urgent first: never contacted (oldest first), then the rest.
+    const urgency = (r) => {
+      if (r.id === null || r.follow_up_completed_at) return 1e9;
+      if (!r.last_contact_at) return -daysSince(r.created_at) - 1000;
+      return -daysSince(r.last_contact_at);
+    };
+    displayRows = [...displayRows].sort((a, b) => urgency(a) - urgency(b));
 
     if (displayRows.length === 0) {
       const emptyEl = document.createElement('p');
@@ -173,7 +264,7 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
           <th class="text-left px-4 py-2">${t('guestHub.source')}</th>
           <th class="text-left px-4 py-2">${t('guestHub.status')}</th>
           <th class="text-left px-4 py-2">${t('guestHub.userStatus')}</th>
-          <th class="text-left px-4 py-2">${t('guestHub.department')}</th>
+          <th class="text-left px-4 py-2">${t('guestHub.department')} · ${t('guestHub.inCharge')}</th>
           ${scope.type === 'pastoral' ? `<th class="text-left px-4 py-2"></th>` : ''}
         </tr>
       </thead>
@@ -184,6 +275,7 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
     rows.forEach((row) => {
       const isGuestLead = row.id !== null;
       const tr = document.createElement('tr');
+      if (isGuestLead) tr.dataset.caseId = row.id;
       const hasDetails = row.phone || row.email || row.city || row.referral_source
         || row.referred_by_name || row.age_range || row.prayer_request || row.wants_pastor_meeting || row.home_church;
       const expandable = isGuestLead || hasDetails;
@@ -195,8 +287,12 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
         nameBtn.type = 'button';
         nameBtn.className = 'text-slate-800 hover:text-indigo-600 hover:underline';
         nameBtn.textContent = row.full_name;
-        nameBtn.addEventListener('click', () => detailsRow.classList.toggle('hidden'));
+        nameBtn.addEventListener('click', () => {
+          const nowHidden = detailsRow.classList.toggle('hidden');
+          if (row.id) { if (nowHidden) openIds.delete(row.id); else openIds.add(row.id); }
+        });
         nameCell.appendChild(nameBtn);
+        if (isGuestLead) nameCell.insertAdjacentHTML('beforeend', dueBadge(row));
       } else {
         nameCell.className += ' text-slate-800';
         nameCell.textContent = row.full_name;
@@ -235,6 +331,7 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
         // owns their case, changed only via Send to Department below,
         // never a plain dropdown (that would skip logging the hop).
         deptCell.textContent = row.assigned_department_id ? departmentLabel(departments.find((d) => d.id === row.assigned_department_id)?.key) : t('guestHub.noDepartment');
+        deptCell.appendChild(buildOwnerPicker(row));
       } else {
         const deptSelect = document.createElement('select');
         deptSelect.className = 'border border-slate-300 rounded-lg px-2 py-1 text-sm';
@@ -272,7 +369,7 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
       let detailsRow;
       if (expandable) {
         detailsRow = document.createElement('tr');
-        detailsRow.className = 'hidden bg-slate-50';
+        detailsRow.className = `${row.id && openIds.has(row.id) ? '' : 'hidden '}bg-slate-50`;
         const detailsCell = document.createElement('td');
         detailsCell.colSpan = scope.type === 'pastoral' ? 6 : 5;
         detailsCell.className = 'px-4 py-3 text-sm text-slate-600 space-y-3';
@@ -294,6 +391,8 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
           detailsCell.appendChild(fieldsEl);
         }
 
+        if (isGuestLead) detailsCell.appendChild(buildContactForm(row));
+
         if (isGuestLead) {
           const generalNoteEl = document.createElement('div');
           generalNoteEl.innerHTML = `
@@ -312,7 +411,7 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
           notesEl.className = 'border-t border-slate-200 pt-2';
           notesEl.innerHTML = `
             <div class="font-medium text-slate-700 mb-1">${t('guestHub.notes.title')}</div>
-            ${notes.length > 0 ? notes.map((n) => `<div class="text-xs text-slate-500 mb-1">${escapeHtml(formatDate(n.created_at))} — ${escapeHtml(n.note)}</div>`).join('') : `<p class="text-xs text-slate-400 mb-1">${t('guestHub.notes.empty')}</p>`}
+            ${notes.length > 0 ? notes.map((n) => `<div class="text-xs text-slate-500 mb-1">${escapeHtml(formatDate(n.created_at))}${n.author_id && names.get(n.author_id) ? ` · ${escapeHtml(names.get(n.author_id))}` : ''} — ${n.method ? `${METHOD_ICONS[n.method] || ''} ${escapeHtml(t(`guestHub.outcome.${n.outcome}`))}${n.note && n.note !== METHOD_ICONS[n.method] ? ': ' : ''}` : ''}${n.note && n.note !== METHOD_ICONS[n.method] ? escapeHtml(n.note) : ''}</div>`).join('') : `<p class="text-xs text-slate-400 mb-1">${t('guestHub.notes.empty')}</p>`}
             <textarea data-el="new-note" rows="2" placeholder="${t('guestHub.notes.placeholder')}" class="w-full border border-slate-300 rounded-lg px-2 py-1 text-sm mb-1.5"></textarea>
             <button type="button" data-action="add-note" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">${t('guestHub.notes.add')}</button>
           `;
@@ -386,6 +485,22 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
     });
 
     bodyEl.appendChild(table);
+
+    // Opened from a notification about one person: open their details
+    // and bring them into view.
+    if (pendingFocus) {
+      const target = table.querySelector(`[data-case-id="${pendingFocus}"]`);
+      pendingFocus = null;
+      if (target) {
+        target.nextElementSibling?.classList.remove('hidden');
+        openIds.add(target.dataset.caseId);
+        setTimeout(() => {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target.classList.add('bg-amber-50');
+          setTimeout(() => target.classList.remove('bg-amber-50'), 4000);
+        }, 200);
+      }
+    }
 
     if (scope.type === 'pastoral') {
       await loadGraduated();
@@ -503,6 +618,85 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
       changes.graduated_by = currentUserId;
     }
     await updateLeadFields(row, changes);
+  }
+
+  function dueBadge(row) {
+    let cls; let label;
+    if (row.follow_up_completed_at) { cls = 'bg-emerald-100 text-emerald-700'; label = t('guestHub.badge.done'); }
+    else if (!row.last_contact_at) {
+      const d = daysSince(row.created_at);
+      if (d >= FIRST_CONTACT_DAYS) { cls = 'bg-rose-100 text-rose-700'; label = t('guestHub.badge.late', { days: d }); }
+      else { cls = 'bg-amber-100 text-amber-800'; label = t('guestHub.badge.toCall', { days: FIRST_CONTACT_DAYS - d }); }
+    } else {
+      cls = 'bg-sky-100 text-sky-800';
+      label = t('guestHub.badge.contacted', { days: daysSince(row.last_contact_at), n: row.contact_count || 1 });
+    }
+    return `<div class="mt-1"><span class="inline-block text-[11px] font-semibold rounded px-1.5 py-0.5 ${cls}">${escapeHtml(label)}</span></div>`;
+  }
+
+  // Department leaders / pastoral team pick who calls; everyone else
+  // just sees the name.
+  function buildOwnerPicker(row) {
+    const wrap = document.createElement('div');
+    wrap.className = 'mt-1';
+    const people = adminAssignees || peopleByDept.get(row.assigned_department_id) || [];
+    // scope.canAssign is false for someone who only follows people up
+    // (not a department leader): they see who is in charge, nothing more.
+    const canAssign = scope.type === 'pastoral' || scope.canAssign !== false;
+    if (!canAssign || people.length === 0) {
+      wrap.innerHTML = `<span class="text-xs text-slate-500">👤 ${escapeHtml(row.assigned_to ? (names.get(row.assigned_to) || '—') : t('guestHub.nobodyInCharge'))}</span>`;
+      return wrap;
+    }
+    const select = document.createElement('select');
+    select.className = `border rounded-lg px-2 py-1 text-xs max-w-[11rem] ${row.assigned_to ? 'border-slate-300' : 'border-rose-300 bg-rose-50'}`;
+    select.innerHTML = `<option value="">👤 ${escapeHtml(t('guestHub.nobodyInCharge'))}</option>`
+      + people.map((p) => `<option value="${p.id}" ${p.id === row.assigned_to ? 'selected' : ''}>${escapeHtml(p.full_name || '—')}${p.id === currentUserId ? ` (${escapeHtml(t('guestHub.me'))})` : ''}${p.departments ? ` · ${escapeHtml(p.departments)}` : ''}</option>`).join('');
+    if (row.assigned_to && !people.some((p) => p.id === row.assigned_to)) {
+      select.insertAdjacentHTML('beforeend', `<option value="${row.assigned_to}" selected>${escapeHtml(names.get(row.assigned_to) || '—')}</option>`);
+    }
+    select.addEventListener('change', async () => {
+      const { error } = await supabase.from('guest_follow_ups')
+        .update({ assigned_to: select.value || null, assigned_at: select.value ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
+        .eq('id', row.id);
+      if (error) { window.alert(t('guestHub.updateFailed', { message: error.message })); return; }
+      load();
+    });
+    wrap.appendChild(select);
+    return wrap;
+  }
+
+  // One tap after a call/visit: how, and did we reach them.
+  function buildContactForm(row) {
+    const el = document.createElement('div');
+    el.className = 'rounded-lg border border-indigo-200 bg-white p-3';
+    el.innerHTML = `
+      <div class="font-medium text-slate-800 mb-2">${t('guestHub.logContact.title')}</div>
+      <div class="flex flex-wrap gap-2 items-end">
+        <select data-el="method" class="border border-slate-300 rounded-lg px-2 py-1 text-sm">
+          ${CONTACT_METHODS.map((m) => `<option value="${m}">${METHOD_ICONS[m]} ${escapeHtml(t(`guestHub.method.${m}`))}</option>`).join('')}
+        </select>
+        <select data-el="outcome" class="border border-slate-300 rounded-lg px-2 py-1 text-sm">
+          ${CONTACT_OUTCOMES.map((o) => `<option value="${o}">${escapeHtml(t(`guestHub.outcome.${o}`))}</option>`).join('')}
+        </select>
+        <input data-el="note" type="text" maxlength="500" placeholder="${escapeHtml(t('guestHub.logContact.notePlaceholder'))}" class="flex-1 min-w-[10rem] border border-slate-300 rounded-lg px-2 py-1 text-sm" />
+        <button type="button" data-action="log" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700">${t('guestHub.logContact.save')}</button>
+      </div>
+      ${row.phone ? `<div class="mt-2 flex gap-3 text-sm"><a class="text-indigo-600 font-medium" href="tel:${escapeHtml(row.phone)}">📞 ${escapeHtml(row.phone)}</a><a class="text-indigo-600 font-medium" href="sms:${escapeHtml(row.phone)}">💬 SMS</a><a class="text-emerald-700 font-medium" target="_blank" rel="noopener" href="https://wa.me/${escapeHtml(row.phone.replace(/[^0-9]/g, ''))}">WhatsApp</a></div>` : ''}
+      <p data-el="msg" class="text-xs text-rose-600 mt-1"></p>`;
+    el.querySelector('[data-action="log"]').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      const { error } = await supabase.rpc('log_guest_contact', {
+        p_id: row.id,
+        p_method: el.querySelector('[data-el="method"]').value,
+        p_outcome: el.querySelector('[data-el="outcome"]').value,
+        p_note: el.querySelector('[data-el="note"]').value.trim() || null,
+      });
+      e.target.disabled = false;
+      if (error) { el.querySelector('[data-el="msg"]').textContent = t('guestHub.updateFailed', { message: error.message }); return; }
+      pendingFocus = row.id;
+      load();
+    });
+    return el;
   }
 
   async function addGuestNote(row, note) {
@@ -643,7 +837,7 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
   load();
 }
 
-export function createGuestOnboardingModal({ supabase, currentUserId, scope = { type: 'pastoral' } }) {
+export function createGuestOnboardingModal({ supabase, currentUserId, scope = { type: 'pastoral' }, focusId = null }) {
   const root = document.createElement('div');
   root.className = 'fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4';
   root.innerHTML = `
@@ -663,7 +857,7 @@ export function createGuestOnboardingModal({ supabase, currentUserId, scope = { 
   function open() {
     root.classList.remove('hidden');
     root.classList.add('flex');
-    renderGuestOnboardingHub(root.querySelector('[data-el="body"]'), { supabase, currentUserId, scope });
+    renderGuestOnboardingHub(root.querySelector('[data-el="body"]'), { supabase, currentUserId, scope, focusId });
   }
 
   function close() {

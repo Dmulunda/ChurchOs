@@ -9,6 +9,7 @@
 import { confirmDialog } from './confirmDialog.js';
 import { markSeen, attachSeenBy } from './seenBy.js';
 import { notifyDepartment } from '../utils/notifyDepartment.js';
+import { attachmentFieldHtml, wireAttachmentField, uploadAttachment, attachmentLinkHtml, wireAttachmentLinks, removeAttachment } from '../utils/attachments.js';
 import { t, departmentLabel, formatDate } from '../i18n.js';
 
 const CHIP_OFF = 'bg-white border-slate-200 text-slate-600 hover:border-indigo-200';
@@ -29,6 +30,7 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
                class="w-full border border-slate-200 rounded-lg px-3 py-2 text-[12.5px]" />
         <textarea name="body" rows="3" placeholder="${t('announcements.bodyPlaceholder')}"
                   class="w-full border border-slate-200 rounded-lg px-3 py-2 text-[12.5px]"></textarea>
+        ${attachmentFieldHtml(t('announcements.attach'))}
         <div class="flex items-center gap-3">
           <button type="submit" class="px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-[12.5px] font-semibold hover:bg-indigo-700">
             ${t('announcements.post')}
@@ -42,6 +44,8 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
 
   const listEl = container.querySelector('[data-el="list"]');
   const form = container.querySelector('[data-el="form"]');
+  const getAttachment = form ? wireAttachmentField(form, { tooBigMessage: t('announcements.fileTooBig') }) : () => null;
+  wireAttachmentLinks(listEl, supabase);
   const formStatusEl = container.querySelector('[data-el="form-status"]');
   const targetsEl = container.querySelector('[data-el="targets"]');
 
@@ -124,7 +128,19 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
       formStatusEl.className = 'text-sm text-slate-500';
       formStatusEl.textContent = t('common.saving');
 
-      const rows = targetDeptIds.map((id) => ({ department_id: id, title, body, created_by: user.id }));
+      // One upload, shared by every department the announcement goes to.
+      let attachment = {};
+      const file = getAttachment();
+      if (file) {
+        try {
+          attachment = await uploadAttachment(supabase, file, `dept/${targetDeptIds.length === 1 ? targetDeptIds[0] : 'many'}`);
+        } catch (uploadError) {
+          formStatusEl.className = 'text-sm text-rose-600';
+          formStatusEl.textContent = t('announcements.attachFailed', { message: uploadError.message });
+          return;
+        }
+      }
+      const rows = targetDeptIds.map((id) => ({ department_id: id, title, body, created_by: user.id, ...attachment }));
       const { error } = await supabase.from('department_announcements').insert(rows);
 
       if (error) {
@@ -146,11 +162,14 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
   async function load() {
     listEl.innerHTML = `<p class="text-sm text-slate-500">${t('common.loading')}</p>`;
 
-    const { data, error } = await supabase
+    // attachment_* (sql/199); falls back to the older columns before it's applied.
+    const query = (cols) => supabase
       .from('department_announcements')
-      .select('id, title, body, created_at, created_by, author:profiles!created_by ( full_name )')
+      .select(cols)
       .eq('department_id', departmentId)
       .order('created_at', { ascending: false });
+    let { data, error } = await query('id, title, body, created_at, created_by, attachment_path, attachment_name, author:profiles!created_by ( full_name )');
+    if (error && /attachment/.test(error.message)) ({ data, error } = await query('id, title, body, created_at, created_by, author:profiles!created_by ( full_name )'));
 
     if (error) {
       listEl.innerHTML = `<p class="text-sm text-rose-600">${t('announcements.loadFailed', { message: error.message })}</p>`;
@@ -178,6 +197,7 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
           ${canDelete ? `<button type="button" data-action="delete" class="text-[10.5px] font-semibold text-rose-600 hover:text-rose-800 whitespace-nowrap">${t('moderation.delete')}</button>` : ''}
         </div>
         ${a.body ? `<p class="text-[11px] text-slate-500 mt-0.5 whitespace-pre-wrap">${escapeHtml(a.body)}</p>` : ''}
+        ${attachmentLinkHtml(a.attachment_name, a.attachment_path)}
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1" data-meta>
           <span class="text-[9.5px] text-slate-400">${escapeHtml(a.author?.full_name || '')} · ${escapeHtml(formatDate(a.created_at))}</span>
         </div>
@@ -192,6 +212,9 @@ export function renderAnnouncements(container, { supabase, departmentId, canPost
             window.alert(t('moderation.deleteFailed', { message: deleteError.message }));
             return;
           }
+          // The same file may be shared by copies sent to other departments; only
+          // a single-department upload is removed with its announcement.
+          if (a.attachment_path && !a.attachment_path.includes('/dept/many/')) removeAttachment(supabase, a.attachment_path);
           load();
         });
       }
