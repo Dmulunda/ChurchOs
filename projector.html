@@ -24,27 +24,17 @@
     body.is-fullscreen.controls-idle {
       cursor: none;
     }
-    #exit-fullscreen-btn {
+    /* Pictures: shown whole, with a blurred, darker copy filling the
+       rest of the screen instead of black bars. */
+    #image-fill {
       position: absolute;
-      top: 1rem;
-      right: 1rem;
-      z-index: 20;
-      background: rgba(0, 0, 0, 0.55);
-      color: #fff;
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      border-radius: 0.5rem;
-      padding: 0.5rem 0.9rem;
-      font-size: 0.9rem;
-      cursor: pointer;
-      opacity: 1;
-      transition: opacity 0.3s;
-    }
-    body:not(.is-fullscreen) #exit-fullscreen-btn {
+      inset: -6%;
+      z-index: 1;
+      background-size: cover;
+      background-position: center;
+      filter: blur(42px) brightness(0.55);
+      transform: scale(1.06);
       display: none;
-    }
-    body.is-fullscreen.controls-idle #exit-fullscreen-btn {
-      opacity: 0;
-      pointer-events: none;
     }
     #backdrop {
       position: absolute;
@@ -87,7 +77,7 @@
     #image-slide {
       position: absolute;
       inset: 0;
-      z-index: 1;
+      z-index: 2;
       width: 100%;
       height: 100%;
       object-fit: contain;
@@ -134,7 +124,7 @@
     #presentation-slide {
       position: absolute;
       inset: 0;
-      z-index: 1;
+      z-index: 2;
       display: none;
       flex-direction: column;
       align-items: center;
@@ -159,6 +149,7 @@
   <div id="backdrop"></div>
   <div id="lines"></div>
   <div id="reference"></div>
+  <div id="image-fill"></div>
   <img id="image-slide" alt="" />
   <div id="video-container"></div>
   <div id="countdown-container">
@@ -167,7 +158,6 @@
   </div>
   <div id="presentation-slide"></div>
   <div id="idle"><img src="img/church-on-point-icon.png" alt="" /></div>
-  <button type="button" id="exit-fullscreen-btn">✕ Exit fullscreen / Quitter</button>
   <script type="module" src="js/projectorPage.js"></script>
 </body>
 </html>

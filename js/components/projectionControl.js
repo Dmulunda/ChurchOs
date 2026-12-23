@@ -199,6 +199,8 @@ export function renderProjectionControl(container, { supabase }) {
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
             ${t('projection.openScreen')}
           </button>
+          <button type="button" data-action="exit-fullscreen" class="proj-btn" title="${t('projection.exitFullscreenHint')}">${t('projection.exitFullscreen')}</button>
+          <button type="button" data-action="close-screen" class="proj-btn">${t('projection.closeScreen')}</button>
           <button type="button" data-action="blank" class="proj-btn" title="${t('projection.blankShortcut')}">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/></svg>
             ${t('projection.blankScreen')} <kbd class="proj-kbd">B</kbd>
@@ -923,6 +925,16 @@ export function renderProjectionControl(container, { supabase }) {
         : '';
       projectorWindowRef = window.open('projector.html', '_blank', features);
     });
+  });
+
+  // The projector screen has no exit control of its own: it is taken
+  // out of full screen, or closed, from here.
+  container.querySelector('[data-action="exit-fullscreen"]').addEventListener('click', () => {
+    channel.postMessage({ event: 'exit-fullscreen' });
+  });
+  container.querySelector('[data-action="close-screen"]').addEventListener('click', () => {
+    channel.postMessage({ event: 'close-screen' });
+    if (projectorWindowRef && !projectorWindowRef.closed) projectorWindowRef.close();
   });
 
   container.querySelector('[data-action="blank"]').addEventListener('click', () => {
