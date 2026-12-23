@@ -339,6 +339,9 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
           departments.map((d) => `<option value="${d.id}" ${d.id === row.assigned_department_id ? 'selected' : ''}>${departmentLabel(d.key)}</option>`).join('');
         deptSelect.addEventListener('change', () => updateMemberAssignment(row, deptSelect.value));
         deptCell.appendChild(deptSelect);
+        // New sign-ups have no case yet: they can still be given to one
+        // person directly, not only to a department.
+        if (!row.id) deptCell.appendChild(buildNewPersonPicker(row));
       }
       tr.appendChild(deptCell);
 
@@ -659,6 +662,43 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
         .update({ assigned_to: select.value || null, assigned_at: select.value ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
         .eq('id', row.id);
       if (error) { window.alert(t('guestHub.updateFailed', { message: error.message })); return; }
+      load();
+    });
+    wrap.appendChild(select);
+    return wrap;
+  }
+
+  // Person picker for someone who signed up and has no case yet:
+  // choosing a person opens their case and puts that person in charge
+  // (the case is created first, then assigned, so the person in charge
+  // gets the "given to you" alert).
+  function buildNewPersonPicker(row) {
+    const wrap = document.createElement('div');
+    wrap.className = 'mt-1';
+    const people = adminAssignees || [];
+    if (people.length === 0) return wrap;
+    const select = document.createElement('select');
+    select.className = 'border border-rose-300 bg-rose-50 rounded-lg px-2 py-1 text-xs max-w-[11rem]';
+    select.innerHTML = `<option value="">👤 ${escapeHtml(t('guestHub.nobodyInCharge'))}</option>`
+      + people.map((p) => `<option value="${p.id}">${escapeHtml(p.full_name || '—')}${p.id === currentUserId ? ` (${escapeHtml(t('guestHub.me'))})` : ''}${p.departments ? ` · ${escapeHtml(p.departments)}` : ''}</option>`).join('');
+    select.addEventListener('change', async () => {
+      const personId = select.value;
+      if (!personId) return;
+      select.disabled = true;
+      const { data: created, error } = await supabase.from('guest_follow_ups').insert({
+        full_name: row.full_name,
+        email: row.email,
+        user_id: row.user_id,
+        source: row.source,
+        created_by: currentUserId,
+        status: 'new_guest',
+      }).select('id').single();
+      if (error) { select.disabled = false; window.alert(t('guestHub.updateFailed', { message: error.message })); return; }
+      const now = new Date().toISOString();
+      const { error: assignError } = await supabase.from('guest_follow_ups')
+        .update({ assigned_to: personId, assigned_at: now, updated_at: now })
+        .eq('id', created.id);
+      if (assignError) window.alert(t('guestHub.updateFailed', { message: assignError.message }));
       load();
     });
     wrap.appendChild(select);
