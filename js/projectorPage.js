@@ -22,7 +22,6 @@ supabase.rpc('get_public_church_info').then(({ data }) => {
   const img = idleEl?.querySelector('img');
   if (img && data?.logo_url) img.src = data.logo_url;
 }, () => {});
-const imageFillEl = document.getElementById('image-fill');
 const countdownContainerEl = document.getElementById('countdown-container');
 const countdownTextEl = document.getElementById('countdown-text');
 const countdownClockEl = document.getElementById('countdown-clock');
@@ -192,8 +191,8 @@ function hideAllContent() {
   stopCountdown();
   presentationSlideEl.style.display = 'none';
   presentationSlideEl.style.backgroundColor = '';
-  imageFillEl.style.display = 'none';
-  imageFillEl.style.backgroundImage = '';
+  presentationSlideEl.classList.remove('has-picture');
+  imageEl.classList.remove('fill-screen');
   presentationSlideEl.innerHTML = '';
   if (currentPresentationObjectUrl) { URL.revokeObjectURL(currentPresentationObjectUrl); currentPresentationObjectUrl = null; }
 }
@@ -222,10 +221,22 @@ function showText(payload) {
   fitLinesToContainer();
 }
 
-function showImageFill(url) {
-  imageFillEl.style.backgroundImage = `url("${url}")`;
-  imageFillEl.style.display = 'block';
+// A picture about the same shape as the screen (a 16:9 flyer on a
+// 16:9 projector) fills it edge to edge; anything else is shown whole.
+function fitPictureToScreen(img) {
+  const apply = () => {
+    if (!img.naturalWidth || !img.naturalHeight) return;
+    const pic = img.naturalWidth / img.naturalHeight;
+    const scr = window.innerWidth / window.innerHeight;
+    img.classList.toggle('fill-screen', Math.abs(pic - scr) / scr < 0.12);
+  };
+  if (img.complete) apply(); else img.addEventListener('load', apply, { once: true });
 }
+window.addEventListener('resize', () => {
+  if (imageEl.style.display === 'block') fitPictureToScreen(imageEl);
+  const slideImg = presentationSlideEl.querySelector('img');
+  if (slideImg) fitPictureToScreen(slideImg);
+});
 
 function showImage(payload) {
   hideAllContent();
@@ -234,7 +245,7 @@ function showImage(payload) {
   currentImageObjectUrl = URL.createObjectURL(payload.blob);
   imageEl.src = currentImageObjectUrl;
   imageEl.style.display = 'block';
-  showImageFill(currentImageObjectUrl);
+  fitPictureToScreen(imageEl);
   applyBackdrop();
 }
 
@@ -377,7 +388,8 @@ function showPresentation(payload) {
   if (payload.backgroundBlob) {
     currentPresentationObjectUrl = URL.createObjectURL(payload.backgroundBlob);
     presentationSlideEl.innerHTML = `<img src="${currentPresentationObjectUrl}" alt="" />`;
-    showImageFill(currentPresentationObjectUrl);
+    presentationSlideEl.classList.add('has-picture');
+    fitPictureToScreen(presentationSlideEl.querySelector('img'));
   } else {
     // The slide's own chosen background is a deliberate per-slide
     // authoring choice -- it wins over the category's theme, same as

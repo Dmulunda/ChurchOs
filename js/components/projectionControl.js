@@ -907,7 +907,7 @@ export function renderProjectionControl(container, { supabase }) {
       // No Window Management API in this browser (non-Chromium) --
       // nothing to choose from, so just open/reopen directly.
       if (projectorWindowRef && !projectorWindowRef.closed) projectorWindowRef.close();
-      projectorWindowRef = window.open('projector.html', '_blank');
+      projectorWindowRef = window.open('projector.html', '_blank', 'popup');
       return;
     }
 
@@ -920,9 +920,13 @@ export function renderProjectionControl(container, { supabase }) {
       // panel resend whatever's currently live, so content reappears
       // instantly with no extra work here.
       if (projectorWindowRef && !projectorWindowRef.closed) projectorWindowRef.close();
+      // "fullscreen" (Chrome/Edge, with the screen permission the
+      // picker already asked for) opens the window directly in full
+      // screen on that screen -- no title bar, no bands -- instead of
+      // relying on the new page to switch itself afterwards.
       const features = chosen.left !== undefined
-        ? `left=${chosen.left},top=${chosen.top},width=${chosen.width},height=${chosen.height}`
-        : '';
+        ? `popup,fullscreen,left=${chosen.left},top=${chosen.top},width=${chosen.width},height=${chosen.height}`
+        : 'popup,fullscreen';
       projectorWindowRef = window.open('projector.html', '_blank', features);
     });
   });
