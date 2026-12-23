@@ -90,6 +90,9 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
         .is('graduated_at', null)
         .order('created_at', { ascending: false });
       // scope.all: a department admin looking at every visitor (sql/197).
+      // scope 'mine': someone who is not an admin, opening only the
+      // newcomers given to them.
+      if (scope.type === 'mine') q = q.eq('assigned_to', currentUserId);
       if (scope.type === 'department' && !scope.all) {
         q = withFollowUp
           ? q.or(`assigned_department_id.eq.${scope.departmentId},assigned_to.eq.${currentUserId}`)
@@ -479,7 +482,9 @@ export function renderGuestOnboardingHub(container, { supabase, currentUserId, s
             if (!transferDeptSelect.value) return;
             sendToDepartment(row, transferDeptSelect.value, transferNoteInput.value.trim());
           });
-          detailsCell.appendChild(transferForm);
+          // Sending to a department is for admins; someone who only has
+          // their own newcomers keeps them or hands them on from My tasks.
+          if (scope.type !== 'mine') detailsCell.appendChild(transferForm);
         }
 
         detailsRow.appendChild(detailsCell);

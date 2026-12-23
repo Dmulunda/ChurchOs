@@ -2102,7 +2102,11 @@ function openDeepLinkPanel(panel, { focus } = {}) {
       currentUserId,
       // Department admins see every visitor (sql/197); a member who is
       // only in charge of some sees just those.
-      scope: pastoral || !active ? { type: 'pastoral' } : { type: 'department', departmentId: active.id, all: isAnyDeptAdmin(), canAssign: isAnyDeptAdmin() || ['secretary'].includes(active.role) },
+      // Anyone can now be put in charge (saas 189): someone who is not an
+      // admin and has no department open sees just their own newcomers.
+      scope: pastoral ? { type: 'pastoral' }
+        : !active ? (isAnyDeptAdmin() ? { type: 'pastoral' } : { type: 'mine', canAssign: false })
+        : { type: 'department', departmentId: active.id, all: isAnyDeptAdmin(), canAssign: isAnyDeptAdmin() || ['secretary'].includes(active.role) },
       focusId,
     }).open();
     return;

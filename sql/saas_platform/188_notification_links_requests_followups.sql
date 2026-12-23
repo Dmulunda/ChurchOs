@@ -786,14 +786,12 @@ as $$
                   case p.global_role::text when 'super_admin' then 'Super Admin' when 'pastor_admin' then 'Pastor'
                        when 'church_secretary' then 'Secretary' else '' end) as departments
   from public.profiles p
-  left join public.department_memberships dm on dm.user_id = p.id and dm.status = 'approved' and dm.role = 'admin'
+  -- Anyone in this church can be put in charge of a newcomer (Main 201).
+  left join public.department_memberships dm on dm.user_id = p.id and dm.status = 'approved'
   left join public.departments d on d.id = dm.department_id
   where p.removed_at is null
     and p.tenant_id = public.current_tenant_id()
     and (public.is_pastoral_team() or public.is_any_department_admin())
-    and (dm.user_id is not null
-         or p.global_role::text in ('super_admin', 'pastor_admin', 'church_secretary')
-         or coalesce(p.can_manage_pastoral_cases, false))
   group by p.id, p.full_name, p.global_role
   order by p.full_name;
 $$;
