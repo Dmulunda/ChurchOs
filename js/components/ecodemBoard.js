@@ -104,6 +104,8 @@ export function renderEcodemBoard(container, { supabase, departmentId, canAdmini
     if (userId) {
       renderMyAssignmentsPanel(sessionsContainer.querySelector('[data-el="my-assignments"]'), {
         departmentId,
+        supabase,
+        userId,
         fetchMyAssignments: async () => {
           const { data, error } = await supabase
             .from('ecodem_session_workers')

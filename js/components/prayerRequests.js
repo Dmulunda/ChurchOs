@@ -174,7 +174,8 @@ export function renderPrayerRequestQueue(container, { supabase }) {
           id, request_text, status, created_at, admin_note, source,
           is_anonymous, name, phone, email, wants_contact, is_private, assigned_to,
           requester:profiles!user_id ( full_name ),
-          assignee:profiles!assigned_to ( full_name )
+          assignee:profiles!assigned_to ( full_name ),
+          assignees:prayer_request_assignees ( user_id )
         `)
         .eq('status', 'pending')
         .order('created_at', { ascending: true }),
@@ -232,6 +233,9 @@ export function renderPrayerRequestQueue(container, { supabase }) {
   }
 
   function buildRow(row) {
+    const chosen = (row.assignees && row.assignees.length ? row.assignees.map((a) => a.user_id) : (row.assigned_to ? [row.assigned_to] : []));
+    const nameOf = (id) => [...handlers, ...intercessors].find((h) => h.id === id)?.full_name
+      || (id === row.assigned_to ? row.assignee?.full_name : null) || '—';
     const el = document.createElement('div');
     el.className = 'border border-slate-200 rounded-lg p-3';
     const contactBits = [];
@@ -258,10 +262,13 @@ export function renderPrayerRequestQueue(container, { supabase }) {
       </div>
       <div class="mt-2">
         <label class="block text-xs font-medium text-slate-500 mb-1">${t('prayerRequest.assignTo')}</label>
+        <div data-el="assignees" class="flex flex-wrap gap-1.5 mb-1.5">${chosen.length
+          ? chosen.map((id) => `<span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-800 text-xs font-medium pl-2.5 pr-1 py-1">${escapeHtml(nameOf(id))}<button type="button" data-remove="${id}" class="w-5 h-5 rounded-full hover:bg-indigo-100 leading-none" aria-label="${escapeHtml(t('prayerRequest.removePerson'))}">×</button></span>`).join('')
+          : `<span class="text-xs text-slate-400">${t('prayerRequest.unassigned')}</span>`}</div>
         <select data-el="assign-select" class="border border-slate-300 rounded-lg px-2 py-1 text-sm">
-          <option value="">${t('prayerRequest.unassigned')}</option>
+          <option value="">+ ${t('prayerRequest.addPerson')}</option>
           ${(() => {
-            const opt = (h) => `<option value="${h.id}" ${h.id === row.assigned_to ? 'selected' : ''}>${escapeHtml(h.full_name || '—')}</option>`;
+            const opt = (h) => chosen.includes(h.id) ? '' : `<option value="${h.id}">${escapeHtml(h.full_name || '—')}</option>`;
             // A private request stays with the pastoral team.
             if (row.is_private || intercessors.length === 0) return handlers.map(opt).join('');
             return `<optgroup label="${escapeHtml(t('prayerRequest.groupPastoral'))}">${handlers.map(opt).join('')}</optgroup>`
@@ -285,8 +292,23 @@ export function renderPrayerRequestQueue(container, { supabase }) {
 
     el.querySelector('[data-action="mark-prayed"]').addEventListener('click', () => markPrayed(row.id, el));
     el.querySelector('[data-action="save-note"]').addEventListener('click', () => saveNote(row.id, el));
-    el.querySelector('[data-el="assign-select"]').addEventListener('change', (e) => assignTo(row.id, e.target.value || null, el));
+    el.querySelector('[data-el="assign-select"]').addEventListener('change', (e) => {
+      if (e.target.value) setAssignees(row, [...chosen, e.target.value], el);
+    });
+    el.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => setAssignees(row, chosen.filter((id) => id !== b.dataset.remove), el)));
     return el;
+  }
+
+  // A request can be given to several people (sql/204); each new one is
+  // alerted and finds it in My tasks.
+  async function setAssignees(row, ids, el) {
+    const { error } = await supabase.rpc('set_prayer_assignees', { p_request_id: row.id, p_user_ids: ids });
+    if (error) {
+      el.querySelector('[data-el="row-status"]').textContent = t('common.saveFailed', { message: error.message });
+      return;
+    }
+    row.assignees = ids.map((user_id) => ({ user_id }));
+    el.replaceWith(buildRow(row));
   }
 
   async function assignTo(id, assigneeId, el) {

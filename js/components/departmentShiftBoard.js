@@ -67,6 +67,8 @@ export function renderShiftBoard(container, { supabase, departmentId, canAdminis
   if (userId) {
     renderMyAssignmentsPanel(container.querySelector('[data-el="my-assignments"]'), {
       departmentId,
+      supabase,
+      userId,
       fetchMyAssignments: async () => {
         const { data, error } = await supabase
           .from('department_shift_assignments')

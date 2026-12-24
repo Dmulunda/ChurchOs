@@ -13,7 +13,10 @@ const KIND_ICON = { prayer: '🙏', guest: '🤝', visit: '🏠', urgent: '🚨'
 async function loadMyTasks(supabase, me) {
   const safe = (p) => p.then((r) => (r.error ? { data: [] } : r)).catch(() => ({ data: [] }));
   const [prayers, guests, visits, urgent, assignments] = await Promise.all([
-    safe(supabase.from('prayer_requests').select('id, request_text, is_private, is_anonymous, name, created_at, admin_note').eq('assigned_to', me).eq('status', 'pending').order('created_at')),
+    // Prayer requests given to me, alone or with others (sql/204).
+    safe(supabase.from('prayer_request_assignees').select('prayer:prayer_requests!inner ( id, request_text, is_private, is_anonymous, name, created_at, admin_note, status )').eq('user_id', me).eq('prayer.status', 'pending')
+      .then((r) => (r.error ? supabase.from('prayer_requests').select('id, request_text, is_private, is_anonymous, name, created_at, admin_note').eq('assigned_to', me).eq('status', 'pending').order('created_at')
+        : { data: (r.data || []).map((x) => x.prayer).filter(Boolean), error: null }))),
     safe(supabase.from('guest_follow_ups').select('id, full_name, phone, created_at, last_contact_at, assigned_department_id').eq('assigned_to', me).is('removed_at', null).is('graduated_at', null).is('follow_up_completed_at', null).order('created_at')),
     safe(supabase.from('pastoral_visits').select('id, person_name, visit_type, reason, location, planned_on, planned_time').eq('assigned_to', me).eq('status', 'planned').order('planned_on')),
     safe(supabase.from('urgent_prayer_case_viewers').select('case_id, created_at, case:urgent_prayer_cases ( id, person_name, need_description, status )').eq('user_id', me)),

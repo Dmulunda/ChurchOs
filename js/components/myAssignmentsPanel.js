@@ -11,8 +11,9 @@ import { t, formatDate } from '../i18n.js';
 import { getMyDepartments } from '../departments.js';
 import { departmentLabel } from '../i18n.js';
 import { todayLocal } from '../utils/date.js';
+import { renderMinistryReplacements } from './ministryReplacements.js';
 
-export function renderMyAssignmentsPanel(container, { departmentId, fetchMyAssignments, updateAssignment }) {
+export function renderMyAssignmentsPanel(container, { departmentId, fetchMyAssignments, updateAssignment, supabase, userId }) {
   container.innerHTML = `
     <div class="bg-white rounded-xl shadow p-4 sm:p-6 mb-6">
       <h2 class="text-lg font-semibold mb-4">${t('requests.yourAssignments')}</h2>
@@ -21,6 +22,12 @@ export function renderMyAssignmentsPanel(container, { departmentId, fetchMyAssig
   `;
 
   const listEl = container.querySelector('[data-el="list"]');
+  // "Request a replacement" / "I'll replace" (sql/203), under the panel.
+  if (supabase && userId) {
+    const replacementsEl = document.createElement('div');
+    container.appendChild(replacementsEl);
+    renderMinistryReplacements(replacementsEl, { supabase, userId, departmentId });
+  }
   // Ids just responded to in this panel instance -- kept visible (with the
   // decline-reason UI reachable) until the panel next reloads from a fresh
   // page visit, then dropped. Once-responded items don't linger indefinitely

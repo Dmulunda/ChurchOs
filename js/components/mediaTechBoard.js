@@ -64,6 +64,8 @@ export function renderMediaTechBoard(container, { supabase, departmentId, canAdm
   if (userId) {
     renderMyAssignmentsPanel(container.querySelector('[data-el="my-assignments"]'), {
       departmentId,
+      supabase,
+      userId,
       fetchMyAssignments: async () => {
         const { data, error } = await supabase
           .from('media_tech_assignments')

@@ -98,6 +98,8 @@ export function renderPreachingSchedule(container, { supabase, departmentId, can
   if (userId) {
     renderMyAssignmentsPanel(container.querySelector('[data-el="my-assignments"]'), {
       departmentId,
+      supabase,
+      userId,
       fetchMyAssignments: async () => {
         const { data, error } = await supabase
           .from('preaching_schedule')
