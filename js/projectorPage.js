@@ -81,6 +81,13 @@ document.addEventListener('fullscreenchange', () => {
   else navigator.keyboard?.unlock?.();
   showControlsBriefly();
 });
+// The control panel's "Full screen" button hands its click to this
+// window (postMessage with delegate: 'fullscreen'), which is what lets
+// it go full screen without anyone touching the projector.
+window.addEventListener('message', (e) => {
+  if (e.origin !== location.origin) return;
+  if (e.data?.event === 'go-fullscreen' && !document.fullscreenElement) enterFullscreen();
+});
 function leaveFullscreen() {
   navigator.keyboard?.unlock?.();
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -462,7 +469,8 @@ channel.onmessage = (e) => {
 // or reconnected after the laptop went to sleep mid-service.
 channel.postMessage({ event: 'hello' });
 // Lets the operator panel show "Screen connected" / "Screen not open".
-setInterval(() => channel.postMessage({ event: 'ping' }), 3000);
+setInterval(() => channel.postMessage({ event: 'ping', fullscreen: !!document.fullscreenElement }), 3000);
+document.addEventListener('fullscreenchange', () => channel.postMessage({ event: 'ping', fullscreen: !!document.fullscreenElement }));
 window.addEventListener('pagehide', () => channel.postMessage({ event: 'bye' }));
 
 function escapeHtml(str) {

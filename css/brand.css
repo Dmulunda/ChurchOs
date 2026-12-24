@@ -259,6 +259,7 @@ html.dark .tool-tile-icon { background: #334155; color: #f8fafc; }
 .proj-btn:hover { background: rgba(255,255,255,.18); }
 .proj-btn--gold { background: var(--brand-gold); color: var(--brand-navy); border-color: var(--brand-gold); }
 .proj-btn--gold:hover { background: #EBC56C; }
+.proj-btn.hidden { display: none; }
 .proj-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; font: 600 11px/1 'Inter', sans-serif; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); color: inherit; }
 .proj-kbd--dark { background: rgba(11,31,58,.12); border-color: rgba(11,31,58,.2); }
 .proj-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: #C9D2E0; background: rgba(255,255,255,.08); }

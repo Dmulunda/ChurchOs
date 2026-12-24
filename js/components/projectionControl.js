@@ -199,7 +199,8 @@ export function renderProjectionControl(container, { supabase }) {
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
             ${t('projection.openScreen')}
           </button>
-          <button type="button" data-action="exit-fullscreen" class="proj-btn" title="${t('projection.exitFullscreenHint')}">${t('projection.exitFullscreen')}</button>
+          <button type="button" data-action="enter-fullscreen" class="proj-btn hidden" title="${t('projection.fullscreenHint')}">⛶ ${t('projection.fullscreen')}</button>
+          <button type="button" data-action="exit-fullscreen" class="proj-btn hidden">${t('projection.exitFullscreen')}</button>
           <button type="button" data-action="close-screen" class="proj-btn">${t('projection.closeScreen')}</button>
           <button type="button" data-action="blank" class="proj-btn" title="${t('projection.blankShortcut')}">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/></svg>
@@ -868,14 +869,28 @@ export function renderProjectionControl(container, { supabase }) {
   const screenStatusEl = container.querySelector('[data-el="screen-status"]');
   const screenStatusTextEl = container.querySelector('[data-el="screen-status-text"]');
   let lastScreenPing = 0;
+  let screenFullscreen = false;
+  const enterFsBtn = container.querySelector('[data-action="enter-fullscreen"]');
+  const exitFsBtn = container.querySelector('[data-action="exit-fullscreen"]');
   function updateScreenStatus() {
     const on = Date.now() - lastScreenPing < 8000 || !!(projectorWindowRef && !projectorWindowRef.closed);
     screenStatusEl.classList.toggle('is-on', on);
     screenStatusTextEl.textContent = on ? t('projection.screenOn') : t('projection.screenOff');
+    // "Full screen" (gold) while the projector is open but not yet full
+    // screen; "Exit full screen" once it is.
+    const canDelegate = !!(projectorWindowRef && !projectorWindowRef.closed);
+    enterFsBtn.classList.toggle('hidden', !(on && !screenFullscreen && canDelegate));
+    enterFsBtn.classList.toggle('proj-btn--gold', on && !screenFullscreen);
+    exitFsBtn.classList.toggle('hidden', !(on && screenFullscreen));
   }
   const screenStatusTimer = setInterval(updateScreenStatus, 2000);
   channel.onmessage = (e) => {
-    if (e.data?.event === 'ping') { lastScreenPing = Date.now(); updateScreenStatus(); return; }
+    if (e.data?.event === 'ping') {
+      lastScreenPing = Date.now();
+      if (typeof e.data.fullscreen === 'boolean') screenFullscreen = e.data.fullscreen;
+      updateScreenStatus();
+      return;
+    }
     if (e.data?.event === 'bye') { lastScreenPing = 0; setTimeout(updateScreenStatus, 300); return; }
     if (e.data?.event !== 'hello') return;
     lastScreenPing = Date.now();
@@ -933,6 +948,16 @@ export function renderProjectionControl(container, { supabase }) {
 
   // The projector screen has no exit control of its own: it is taken
   // out of full screen, or closed, from here.
+  // Hands this click to the projector window so it can go full screen
+  // (an installed-app window can't on its own).
+  enterFsBtn.addEventListener('click', () => {
+    if (!projectorWindowRef || projectorWindowRef.closed) return;
+    try {
+      projectorWindowRef.postMessage({ event: 'go-fullscreen' }, { targetOrigin: location.origin, delegate: 'fullscreen' });
+    } catch {
+      projectorWindowRef.postMessage({ event: 'go-fullscreen' }, location.origin);
+    }
+  });
   container.querySelector('[data-action="exit-fullscreen"]').addEventListener('click', () => {
     channel.postMessage({ event: 'exit-fullscreen' });
   });
