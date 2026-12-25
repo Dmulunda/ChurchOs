@@ -160,6 +160,8 @@ export function renderPrayerRequestQueue(container, { supabase }) {
   // Every approved member of the Intercession department can be given a
   // (non-private) prayer request, not only the pastoral team.
   let intercessors = [];
+  // Ministries a request can be given to as a whole (sql/206).
+  let ministries = [];
 
   sourceFilterEl.addEventListener('change', renderList);
   load();
@@ -175,7 +177,7 @@ export function renderPrayerRequestQueue(container, { supabase }) {
           is_anonymous, name, phone, email, wants_contact, is_private, assigned_to,
           requester:profiles!user_id ( full_name ),
           assignee:profiles!assigned_to ( full_name ),
-          assignees:prayer_request_assignees ( user_id )
+          assignees:prayer_request_assignees ( user_id, via_department_id )
         `)
         .eq('status', 'pending')
         .order('created_at', { ascending: true }),
@@ -190,6 +192,8 @@ export function renderPrayerRequestQueue(container, { supabase }) {
     rows = data || [];
     handlers = handlerRows || [];
     intercessors = [];
+    const { data: deptRows } = await supabase.from('departments').select('id, name').order('name');
+    ministries = deptRows || [];
     const { data: dept } = await supabase.from('departments').select('id').eq('key', 'intercession').maybeSingle();
     if (dept) {
       const { data: members } = await supabase.from('department_memberships')
@@ -208,7 +212,7 @@ export function renderPrayerRequestQueue(container, { supabase }) {
     const filter = sourceFilterEl.value;
     const filtered = rows.filter((row) => {
       if (filter === 'all') return true;
-      const anonymous = row.source === 'public_link' ? row.is_anonymous : !row.requester?.full_name;
+      const anonymous = row.source === 'public_link' ? row.is_anonymous : row.source === 'newcomer' ? false : !row.requester?.full_name;
       return filter === 'anonymous' ? anonymous : !anonymous;
     });
 
@@ -222,6 +226,10 @@ export function renderPrayerRequestQueue(container, { supabase }) {
   }
 
   function submitterName(row) {
+    // From the newcomer check-in form (sql/202).
+    if (row.source === 'newcomer') {
+      return `${escapeHtml(row.name || '—')} <span class="text-[11px] font-semibold rounded px-1.5 py-0.5 bg-amber-100 text-amber-800">${escapeHtml(t('prayerRequest.newcomer'))}</span>${/URGENT/.test(row.admin_note || '') ? ` <span class="text-[11px] font-bold rounded px-1.5 py-0.5 bg-rose-100 text-rose-700">${/VERY/.test(row.admin_note) ? '🚨' : '🔴'} URGENT</span>` : ''}`;
+    }
     if (row.source === 'public_link') {
       return row.is_anonymous
         ? `<span class="italic text-slate-400">${t('prayerRequest.anonymousSubmitter')}</span>`
@@ -233,13 +241,18 @@ export function renderPrayerRequestQueue(container, { supabase }) {
   }
 
   function buildRow(row) {
-    const chosen = (row.assignees && row.assignees.length ? row.assignees.map((a) => a.user_id) : (row.assigned_to ? [row.assigned_to] : []));
+    const all = row.assignees && row.assignees.length ? row.assignees : (row.assigned_to ? [{ user_id: row.assigned_to }] : []);
+    // People picked one by one, and ministries given the request as a whole.
+    const chosen = all.filter((a) => !a.via_department_id).map((a) => a.user_id);
+    const viaDept = new Map();
+    all.filter((a) => a.via_department_id).forEach((a) => viaDept.set(a.via_department_id, (viaDept.get(a.via_department_id) || 0) + 1));
+    const deptName = (id) => ministries.find((d) => d.id === id)?.name || '—';
     const nameOf = (id) => [...handlers, ...intercessors].find((h) => h.id === id)?.full_name
       || (id === row.assigned_to ? row.assignee?.full_name : null) || '—';
     const el = document.createElement('div');
     el.className = 'border border-slate-200 rounded-lg p-3';
     const contactBits = [];
-    if (row.source === 'public_link' && !row.is_anonymous) {
+    if ((row.source === 'public_link' && !row.is_anonymous) || row.source === 'newcomer') {
       if (row.phone) contactBits.push(escapeHtml(row.phone));
       if (row.email) contactBits.push(escapeHtml(row.email));
       if (row.wants_contact) contactBits.push(`<span class="text-indigo-600 font-medium">${t('prayerRequest.wantsContact')}</span>`);
@@ -262,7 +275,7 @@ export function renderPrayerRequestQueue(container, { supabase }) {
       </div>
       <div class="mt-2">
         <label class="block text-xs font-medium text-slate-500 mb-1">${t('prayerRequest.assignTo')}</label>
-        <div data-el="assignees" class="flex flex-wrap gap-1.5 mb-1.5">${chosen.length
+        <div data-el="assignees" class="flex flex-wrap gap-1.5 mb-1.5">${[...viaDept].map(([id, n]) => `<span class="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-900 text-xs font-semibold pl-2.5 pr-1 py-1">👥 ${escapeHtml(deptName(id))} (${n})<button type="button" data-remove-dept="${id}" class="w-5 h-5 rounded-full hover:bg-amber-100 leading-none" aria-label="${escapeHtml(t('prayerRequest.removePerson'))}">×</button></span>`).join('')}${chosen.length || viaDept.size
           ? chosen.map((id) => `<span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 text-indigo-800 text-xs font-medium pl-2.5 pr-1 py-1">${escapeHtml(nameOf(id))}<button type="button" data-remove="${id}" class="w-5 h-5 rounded-full hover:bg-indigo-100 leading-none" aria-label="${escapeHtml(t('prayerRequest.removePerson'))}">×</button></span>`).join('')
           : `<span class="text-xs text-slate-400">${t('prayerRequest.unassigned')}</span>`}</div>
         <select data-el="assign-select" class="border border-slate-300 rounded-lg px-2 py-1 text-sm">
@@ -275,6 +288,10 @@ export function renderPrayerRequestQueue(container, { supabase }) {
               + `<optgroup label="${escapeHtml(t('prayerRequest.groupIntercessors'))}">${intercessors.map(opt).join('')}</optgroup>`;
           })()}
         </select>
+        ${row.is_private || !ministries.length ? '' : `<select data-el="assign-ministry" class="border border-slate-300 rounded-lg px-2 py-1 text-sm mt-1.5 sm:mt-0 sm:ml-1.5">
+          <option value="">+ ${t('prayerRequest.addMinistry')}</option>
+          ${ministries.filter((d) => !viaDept.has(d.id)).map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('')}
+        </select>`}
       </div>
       <div class="mt-2">
         <textarea data-el="admin-note" rows="2" placeholder="${t('prayerRequest.notePlaceholder')}"
@@ -296,6 +313,10 @@ export function renderPrayerRequestQueue(container, { supabase }) {
       if (e.target.value) setAssignees(row, [...chosen, e.target.value], el);
     });
     el.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', () => setAssignees(row, chosen.filter((id) => id !== b.dataset.remove), el)));
+    el.querySelector('[data-el="assign-ministry"]')?.addEventListener('change', (e) => {
+      if (e.target.value) ministryAssign(row, e.target.value, 'assign_prayer_to_ministry', el);
+    });
+    el.querySelectorAll('[data-remove-dept]').forEach((b) => b.addEventListener('click', () => ministryAssign(row, b.dataset.removeDept, 'unassign_prayer_ministry', el)));
     return el;
   }
 
@@ -307,7 +328,20 @@ export function renderPrayerRequestQueue(container, { supabase }) {
       el.querySelector('[data-el="row-status"]').textContent = t('common.saveFailed', { message: error.message });
       return;
     }
-    row.assignees = ids.map((user_id) => ({ user_id }));
+    row.assignees = [...(row.assignees || []).filter((a) => a.via_department_id && !ids.includes(a.user_id)), ...ids.map((user_id) => ({ user_id }))];
+    el.replaceWith(buildRow(row));
+  }
+
+  // The whole ministry at once (sql/206): every approved member is added
+  // and alerted; removing it takes them all off again.
+  async function ministryAssign(row, departmentId, fn, el) {
+    const { error } = await supabase.rpc(fn, { p_request_id: row.id, p_department_id: departmentId });
+    if (error) {
+      el.querySelector('[data-el="row-status"]').textContent = t('common.saveFailed', { message: error.message });
+      return;
+    }
+    const { data } = await supabase.from('prayer_request_assignees').select('user_id, via_department_id').eq('prayer_request_id', row.id);
+    row.assignees = data || [];
     el.replaceWith(buildRow(row));
   }
 
