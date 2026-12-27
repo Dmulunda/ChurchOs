@@ -361,11 +361,24 @@ export function renderProjectionControl(container, { supabase }) {
           <p class="text-xs text-slate-400 mb-3" data-el="video-local-hint">${t('projection.localFileHint')}</p>
           <div data-el="video-library" class="hidden mb-3"></div>
           <p data-el="video-selected" class="text-sm text-slate-600 mb-3"></p>
+          <div data-el="video-bar" class="hidden mb-3 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-vc="prev" title="${t('projection.vPrev')}" class="h-10 min-w-[44px] px-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">⏮</button>
+              <button type="button" data-vc="back" title="${t('projection.vBack')}" class="h-10 min-w-[44px] px-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">⏪ 10s</button>
+              <button type="button" data-vc="play" class="h-10 px-4 rounded-lg bg-emerald-600 text-white text-sm font-bold">▶ ${t('projection.vPlay')}</button>
+              <button type="button" data-vc="pause" class="h-10 px-4 rounded-lg bg-amber-500 text-white text-sm font-bold">⏸ ${t('projection.pause')}</button>
+              <button type="button" data-vc="stop" class="h-10 px-4 rounded-lg bg-rose-600 text-white text-sm font-bold">⏹ ${t('projection.vStop')}</button>
+              <button type="button" data-vc="fwd" title="${t('projection.vFwd')}" class="h-10 min-w-[44px] px-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">10s ⏩</button>
+              <button type="button" data-vc="next" title="${t('projection.vNext')}" class="h-10 min-w-[44px] px-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">⏭</button>
+              <span data-el="video-time" class="ml-auto text-xs font-mono text-slate-500"></span>
+            </div>
+            <p data-el="video-error" class="hidden mt-2 mb-0 text-sm font-semibold text-rose-700"></p>
+          </div>
           <div class="flex items-center gap-2">
             <button type="button" data-action="project-video" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-50" disabled>
               ${t('projection.preview')}
             </button>
-            <button type="button" data-action="toggle-video" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-medium hover:bg-slate-200 disabled:opacity-50" disabled>
+            <button type="button" data-action="toggle-video" class="hidden px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-sm font-medium hover:bg-slate-200 disabled:opacity-50" disabled>
               ${t('projection.pause')}
             </button>
           </div>
@@ -836,24 +849,95 @@ export function renderProjectionControl(container, { supabase }) {
     }
   }
 
-  function selectVideoFile(file) {
+  function selectVideoFile(file, item) {
     pendingVideo = { source: 'file' };
     pendingVideoBlob = file;
-    videoSelectedEl.textContent = `${t('projection.videoReady')} (${file.name})`;
+    videoSelectedEl.textContent = `${t('projection.videoReady')} (${file.name || item?.name || ''})`;
     projectVideoBtn.disabled = false;
+    if (item) videoListIndex = videoListItems.indexOf(item);
+    showVideoBar();
   }
+
+  // --- Video bar: Previous / -10 s / Play / Pause / Stop / +10 s / Next ---
+  const videoBarEl = container.querySelector('[data-el="video-bar"]');
+  const videoTimeEl = container.querySelector('[data-el="video-time"]');
+  const videoErrorEl = container.querySelector('[data-el="video-error"]');
+  let videoListItems = [];
+  let videoListResolve = null;
+  let videoListIndex = -1;
+  let liveVideoBlob = null; // what the projector is playing (to know if Play must send a new one)
+  const isVideoName = (name) => /\.(mp4|m4v|mov|webm|ogv|ogg|mkv|avi|3gp)$/i.test(name || '');
+  function showVideoBar() {
+    videoBarEl.classList.remove('hidden');
+    videoErrorEl.classList.add('hidden');
+    container.querySelector('[data-vc="prev"]').disabled = videoListIndex <= 0;
+    container.querySelector('[data-vc="next"]').disabled = videoListIndex < 0 || videoListIndex >= videoListItems.length - 1;
+  }
+  const fmtTime = (s) => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function videoPlay() {
+    if (!pendingVideo) return;
+    const same = videoLoaded && (pendingVideo.source === 'youtube'
+      ? currentPayload?.kind === 'video' && currentPayload.videoId === pendingVideo.videoId
+      : liveVideoBlob === pendingVideoBlob);
+    if (same) {
+      videoPlaying = true;
+      send({ kind: 'video', action: 'resume', source: pendingVideo.source, videoId: pendingVideo.videoId });
+      return;
+    }
+    // Straight to the projector (no Preview / arrow step needed).
+    videoLoaded = true;
+    videoPlaying = true;
+    liveVideoBlob = pendingVideo.source === 'file' ? pendingVideoBlob : null;
+    videoErrorEl.classList.add('hidden');
+    lastLiveDescriptor = { kind: 'video' };
+    toggleVideoBtn.disabled = false;
+    send(buildVideoPlayPayload());
+  }
+  async function videoStep(dir) {
+    const idx = videoListIndex + dir;
+    if (!videoListResolve || idx < 0 || idx >= videoListItems.length) return;
+    const item = videoListItems[idx];
+    const blob = await videoListResolve(item);
+    const wasPlaying = videoLoaded && videoPlaying;
+    selectVideoFile(blob, item);
+    if (wasPlaying) videoPlay();
+  }
+  container.querySelector('[data-vc="play"]').addEventListener('click', videoPlay);
+  container.querySelector('[data-vc="pause"]').addEventListener('click', () => {
+    if (!videoLoaded) return;
+    videoPlaying = false;
+    send({ kind: 'video', action: 'pause', source: pendingVideo.source, videoId: pendingVideo.videoId });
+  });
+  container.querySelector('[data-vc="stop"]').addEventListener('click', () => {
+    videoLoaded = false;
+    videoPlaying = false;
+    liveVideoBlob = null;
+    videoTimeEl.textContent = '';
+    lastLiveDescriptor = { kind: 'blank' };
+    send({ kind: 'blank' });
+  });
+  // Seeking is an instruction only: not kept as "what is showing".
+  const seek = (delta) => { if (videoLoaded) channel.postMessage({ event: 'show', payload: { kind: 'video', action: 'seek', delta, source: pendingVideo?.source } }); };
+  container.querySelector('[data-vc="back"]').addEventListener('click', () => seek(-10));
+  container.querySelector('[data-vc="fwd"]').addEventListener('click', () => seek(10));
+  container.querySelector('[data-vc="prev"]').addEventListener('click', () => videoStep(-1));
+  container.querySelector('[data-vc="next"]').addEventListener('click', () => videoStep(1));
 
   let videoThumbnailUrls = [];
   async function renderVideoLibrary() {
     if (localFolderHandle) {
       const files = await localMediaStore.listFiles(localFolderHandle);
-      const items = files.filter((f) => f.name !== 'projection-songs-cache.json' && !isPresentationFile(f.name));
-      await renderMediaLibrary(videoLibraryEl, items, (item) => localMediaStore.readFile(localFolderHandle, item.name), (blob) => selectVideoFile(blob), async (item) => {
+      const items = files.filter((f) => f.name !== 'projection-songs-cache.json' && !isPresentationFile(f.name) && isVideoName(f.name));
+      videoListItems = items;
+      videoListResolve = (item) => localMediaStore.readFile(localFolderHandle, item.name);
+      await renderMediaLibrary(videoLibraryEl, items, (item) => localMediaStore.readFile(localFolderHandle, item.name), (blob, item) => selectVideoFile(blob, item), async (item) => {
         await localMediaStore.deleteFile(localFolderHandle, item.name);
         renderVideoLibrary();
       }, videoThumbnailUrls);
     } else {
-      await renderMediaLibrary(videoLibraryEl, memoryVideoItems, (item) => item.blob, (blob) => selectVideoFile(blob), (item) => {
+      videoListItems = memoryVideoItems;
+      videoListResolve = (item) => item.blob;
+      await renderMediaLibrary(videoLibraryEl, memoryVideoItems, (item) => item.blob, (blob, item) => selectVideoFile(blob, item), (item) => {
         memoryVideoItems = memoryVideoItems.filter((i) => i !== item);
         renderVideoLibrary();
       }, videoThumbnailUrls);
@@ -894,6 +978,15 @@ export function renderProjectionControl(container, { supabase }) {
   }
   const screenStatusTimer = setInterval(updateScreenStatus, 2000);
   channel.onmessage = (e) => {
+    if (e.data?.event === 'video-time') {
+      videoTimeEl.textContent = e.data.d ? `${fmtTime(e.data.t)} / ${fmtTime(e.data.d)}${e.data.paused ? ' ⏸' : ''}` : '';
+      return;
+    }
+    if (e.data?.event === 'video-error') {
+      videoErrorEl.textContent = t('projection.vFormatError');
+      videoErrorEl.classList.remove('hidden');
+      return;
+    }
     if (e.data?.event === 'ping') {
       lastScreenPing = Date.now();
       if (typeof e.data.fullscreen === 'boolean') screenFullscreen = e.data.fullscreen;
@@ -1852,6 +1945,8 @@ export function renderProjectionControl(container, { supabase }) {
     pendingVideoBlob = null;
     videoSelectedEl.textContent = t('projection.videoReady');
     projectVideoBtn.disabled = false;
+    videoListIndex = -1;
+    showVideoBar();
   });
 
   // Same "add, never replace" behavior as the image input above.
@@ -1866,9 +1961,10 @@ export function renderProjectionControl(container, { supabase }) {
         memoryVideoItems.push({ name: file.name, blob: file });
       }
     }
-    selectVideoFile(files[files.length - 1]);
     videoInputEl.value = '';
-    renderVideoLibrary();
+    await renderVideoLibrary();
+    const last = files[files.length - 1];
+    selectVideoFile(last, videoListItems.find((i) => i.name === last.name));
   });
 
   function buildVideoPlayPayload() {

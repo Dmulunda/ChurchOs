@@ -296,6 +296,16 @@ async function handleVideo(payload) {
   // reload itself from the videoId alone.
   const nothingLoaded = currentVideoKind === null;
 
+  // -10 s / +10 s from the control panel's video bar.
+  if (payload.action === 'seek') {
+    const delta = Number(payload.delta) || 0;
+    if (currentVideoKind === 'file' && fileVideoEl) {
+      fileVideoEl.currentTime = Math.max(0, Math.min((fileVideoEl.duration || Infinity) - 0.1, fileVideoEl.currentTime + delta));
+    } else if (currentVideoKind === 'youtube' && youtubePlayer?.seekTo) {
+      youtubePlayer.seekTo(Math.max(0, (youtubePlayer.getCurrentTime?.() || 0) + delta), true);
+    }
+    return;
+  }
   if (payload.action === 'pause' && !nothingLoaded) {
     if (currentVideoKind === 'youtube') youtubePlayer?.pauseVideo();
     else if (currentVideoKind === 'file') fileVideoEl?.pause();
@@ -351,6 +361,8 @@ async function handleVideo(payload) {
     fileVideoEl.src = currentVideoObjectUrl;
     fileVideoEl.controls = false;
     fileVideoEl.playsInline = true;
+    // A file the browser cannot play (format): tell the control panel.
+    fileVideoEl.addEventListener('error', () => channel.postMessage({ event: 'video-error', code: fileVideoEl?.error?.code || 0 }));
     videoContainerEl.appendChild(fileVideoEl);
     playFileVideo(fileVideoEl);
   }
@@ -514,6 +526,14 @@ channel.onmessage = (e) => {
 channel.postMessage({ event: 'hello' });
 // Lets the operator panel show "Screen connected" / "Screen not open".
 setInterval(reportSound, 3000);
+// Running time for the control panel's video bar.
+setInterval(() => {
+  if (currentVideoKind === 'file' && fileVideoEl) {
+    channel.postMessage({ event: 'video-time', t: fileVideoEl.currentTime || 0, d: fileVideoEl.duration || 0, paused: fileVideoEl.paused });
+  } else if (currentVideoKind === 'youtube' && youtubePlayer?.getCurrentTime) {
+    channel.postMessage({ event: 'video-time', t: youtubePlayer.getCurrentTime() || 0, d: youtubePlayer.getDuration?.() || 0, paused: youtubePlayer.getPlayerState?.() !== 1 });
+  }
+}, 1000);
 document.addEventListener('fullscreenchange', reportSound);
 window.addEventListener('pagehide', () => channel.postMessage({ event: 'bye' }));
 
