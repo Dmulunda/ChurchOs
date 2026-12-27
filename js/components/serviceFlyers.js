@@ -12,6 +12,9 @@ import { getTenantId } from '../tenant.js';
 
 const BUCKET = 'flyers';
 const MAX_SIDE = 2400;
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // the 'flyers' bucket's limit (sql 207)
+const videoExt = (blob) => ((blob.name || '').match(/\.(mp4|m4v|webm|mov)$/i)?.[1]
+  || ({ 'video/webm': 'webm', 'video/quicktime': 'mov', 'video/x-m4v': 'm4v' }[blob.type]) || 'mp4').toLowerCase();
 
 export function nextServiceDate() {
   // Today if it is Sunday, otherwise the coming Sunday.
@@ -50,18 +53,21 @@ async function shrinkImage(blob) {
 // Saves one service flyer. `blob` can be any image; it is turned into a
 // JPEG of at most 2400 px on its longest side.
 export async function addServiceFlyer(supabase, { blob, serviceDate, title, notes = null, sourceFlyerId = null }) {
-  const jpeg = await shrinkImage(blob);
+  // A video is kept as it is (sql 207); an image becomes a JPEG.
+  const isVideo = (blob.type || '').startsWith('video/');
+  if (isVideo && blob.size > MAX_VIDEO_BYTES) throw new Error(t('serviceFlyers.videoTooBig'));
+  const jpeg = isVideo ? blob : await shrinkImage(blob);
   if (!jpeg) throw new Error(t('serviceFlyers.badImage'));
   const id = crypto.randomUUID();
   // SaaS: each church's flyer images live under its own folder.
   const tenant = getTenantId?.();
-  const path = `${tenant ? `${tenant}/` : ''}service-flyers/${id}.jpg`;
-  const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, jpeg, { contentType: 'image/jpeg', upsert: false });
+  const path = `${tenant ? `${tenant}/` : ''}service-flyers/${id}.${isVideo ? videoExt(blob) : 'jpg'}`;
+  const { error: upErr } = await supabase.storage.from(BUCKET).upload(path, jpeg, { contentType: isVideo ? (blob.type || 'video/mp4') : 'image/jpeg', upsert: false });
   if (upErr) throw upErr;
   const { error } = await supabase.from('service_flyers').insert({
     id, service_date: serviceDate, title: title.trim().slice(0, 120),
     notes: notes?.trim() ? notes.trim().slice(0, 500) : null,
-    image_path: path, source_flyer_id: sourceFlyerId,
+    image_path: path, source_flyer_id: sourceFlyerId, media_type: isVideo ? 'video' : 'image',
   });
   if (error) {
     await supabase.storage.from(BUCKET).remove([path]).catch(() => {});
@@ -97,10 +103,11 @@ export async function renderServiceFlyersPanel(el, { supabase, onClose }) {
           <input type="text" name="notes" maxlength="500" placeholder="${escapeAttr(t('serviceFlyers.notesPh'))}" class="mt-1 w-full border border-slate-300 rounded-lg px-2 py-1.5 text-sm font-normal" />
         </label>
         <div class="sm:col-span-2 flex flex-wrap items-center gap-3">
-          <label class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-sm font-medium text-slate-700 cursor-pointer">🖼️ ${escapeHtml(t('serviceFlyers.chooseImage'))}
-            <input type="file" name="image" accept="image/*" class="hidden" />
+          <label class="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-sm font-medium text-slate-700 cursor-pointer">🖼️ 🎬 ${escapeHtml(t('serviceFlyers.chooseImageOrVideo'))}
+            <input type="file" name="image" accept="image/*,video/mp4,video/webm,video/quicktime,video/x-m4v" class="hidden" />
           </label>
           <img data-preview alt="" class="hidden h-16 rounded border border-slate-200" />
+          <video data-preview-video muted playsinline class="hidden h-16 rounded border border-slate-200 bg-black"></video>
           <span data-file class="text-xs text-slate-500"></span>
         </div>
         <p class="sm:col-span-2 text-xs text-slate-500">💡 ${escapeHtml(t('serviceFlyers.fromFlyersHint'))}</p>
@@ -123,9 +130,13 @@ export async function renderServiceFlyersPanel(el, { supabase, onClose }) {
   form.elements.image.addEventListener('change', (e) => {
     pickedFile = e.target.files?.[0] || null;
     const prev = el.querySelector('[data-preview]');
+    const prevVideo = el.querySelector('[data-preview-video]');
+    prev.classList.add('hidden');
+    prevVideo.classList.add('hidden');
     if (pickedFile) {
-      prev.src = URL.createObjectURL(pickedFile);
-      prev.classList.remove('hidden');
+      const shown = (pickedFile.type || '').startsWith('video/') ? prevVideo : prev;
+      shown.src = URL.createObjectURL(pickedFile);
+      shown.classList.remove('hidden');
       el.querySelector('[data-file]').textContent = pickedFile.name;
       if (!form.elements.title.value.trim()) form.elements.title.value = pickedFile.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 120);
     }
@@ -147,6 +158,7 @@ export async function renderServiceFlyersPanel(el, { supabase, onClose }) {
       form.elements.title.value = '';
       form.elements.notes.value = '';
       el.querySelector('[data-preview]').classList.add('hidden');
+      el.querySelector('[data-preview-video]').classList.add('hidden');
       el.querySelector('[data-file]').textContent = '';
       msg(t('serviceFlyers.added'));
       loadList();
@@ -160,7 +172,7 @@ export async function renderServiceFlyersPanel(el, { supabase, onClose }) {
 
   async function loadList() {
     const listEl = el.querySelector('[data-list]');
-    let q = supabase.from('service_flyers').select('id, service_date, title, notes, image_path, sort_order, created_at')
+    let q = supabase.from('service_flyers').select('id, service_date, title, notes, image_path, media_type, sort_order, created_at')
       .order('service_date', { ascending: !showPast ? true : false }).order('sort_order').order('created_at');
     if (!showPast) q = q.gte('service_date', todayLocal());
     const { data, error } = await q.limit(200);
@@ -174,9 +186,11 @@ export async function renderServiceFlyersPanel(el, { supabase, onClose }) {
         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
           ${rows.map((r) => `
             <div class="border border-slate-200 rounded-lg overflow-hidden" data-sf="${r.id}">
-              <img src="${escapeAttr(serviceFlyerUrl(supabase, r.image_path))}" alt="" class="w-full aspect-square object-contain bg-slate-100" />
+              ${r.media_type === 'video'
+                ? `<video src="${escapeAttr(serviceFlyerUrl(supabase, r.image_path))}" controls muted playsinline preload="metadata" class="w-full aspect-square object-contain bg-black"></video>`
+                : `<img src="${escapeAttr(serviceFlyerUrl(supabase, r.image_path))}" alt="" class="w-full aspect-square object-contain bg-slate-100" />`}
               <div class="p-2">
-                <p class="text-xs font-medium text-slate-700 truncate">${escapeHtml(r.title)}</p>
+                <p class="text-xs font-medium text-slate-700 truncate">${r.media_type === 'video' ? '🎬 ' : ''}${escapeHtml(r.title)}</p>
                 ${r.notes ? `<p class="text-[11px] text-slate-500 line-clamp-2">${escapeHtml(r.notes)}</p>` : ''}
                 <div class="flex items-center gap-2 mt-1">
                   <input type="date" value="${r.service_date}" data-move class="text-[11px] border border-slate-200 rounded px-1 py-0.5" title="${escapeAttr(t('serviceFlyers.changeDate'))}" />

@@ -793,11 +793,11 @@ export function renderProjectionControl(container, { supabase }) {
       until.setDate(until.getDate() + 14);
       const untilIso = `${until.getFullYear()}-${String(until.getMonth() + 1).padStart(2, '0')}-${String(until.getDate()).padStart(2, '0')}`;
       const { data: svc } = await supabase.from('service_flyers')
-        .select('id, service_date, title, image_path')
+        .select('id, service_date, title, image_path, media_type')
         .gte('service_date', todayLocal()).lte('service_date', untilIso)
         .order('service_date').order('sort_order').order('created_at');
       const fromService = (svc || []).map((r) => ({
-        id: r.id, kind: 'service', title: r.title, date: r.service_date,
+        id: r.id, kind: 'service', title: r.title, date: r.service_date, video: r.media_type === 'video',
         url: supabase.storage.from('flyers').getPublicUrl(r.image_path).data.publicUrl,
       }));
       calendarFlyers = [...fromService, ...fromCalendar];
@@ -808,14 +808,26 @@ export function renderProjectionControl(container, { supabase }) {
       const today = todayLocal();
       calendarFlyerListEl.innerHTML = calendarFlyers.map((f, i) => `
         <button type="button" data-calendar-flyer="${i}" title="${escapeAttr(f.title)}" class="shrink-0 w-28 text-left rounded-lg bg-white border ${f.kind === 'service' ? 'border-emerald-300' : 'border-slate-200'} hover:border-indigo-400 overflow-hidden">
-          <img src="${escapeAttr(f.url)}" alt="" class="w-28 h-20 object-cover bg-slate-100" />
-          <span class="block px-1.5 pt-1 text-[11px] font-medium text-slate-700 truncate">${escapeHtml(f.title)}</span>
+          ${f.video
+            ? `<span class="relative block w-28 h-20 bg-black"><video src="${escapeAttr(f.url)}#t=0.5" muted playsinline preload="metadata" class="w-28 h-20 object-cover"></video><span class="absolute inset-0 flex items-center justify-center text-white text-2xl">▶</span></span>`
+            : `<img src="${escapeAttr(f.url)}" alt="" class="w-28 h-20 object-cover bg-slate-100" />`}
+          <span class="block px-1.5 pt-1 text-[11px] font-medium text-slate-700 truncate">${f.video ? '🎬 ' : ''}${escapeHtml(f.title)}</span>
           <span class="block px-1.5 pb-1 text-[10px] ${f.kind === 'service' ? 'text-emerald-700' : 'text-slate-400'}">${f.kind === 'service' ? '📺' : '📅'} ${escapeHtml(f.date === today ? t('projection.flyerToday') : f.date)}</span>
         </button>`).join('');
       calendarFlyerListEl.querySelectorAll('[data-calendar-flyer]').forEach((btn) => btn.addEventListener('click', async () => {
         const f = calendarFlyers[Number(btn.dataset.calendarFlyer)];
         btn.classList.add('opacity-50');
         try {
+          // A service video (sql 207): load it into the video bar.
+          if (f.video) {
+            const res = await fetch(f.url);
+            if (!res.ok) throw new Error('video');
+            const blob = await res.blob();
+            container.querySelector('[data-media-kind="video"]')?.click();
+            selectVideoFile(new File([blob], `${f.title}.${(f.url.split('.').pop() || 'mp4').split('?')[0]}`, { type: blob.type || 'video/mp4' }), null);
+            container.querySelector('[data-el="video-bar"]')?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+            return;
+          }
           const blob = await flyerToScreenImage(f.url, calendarFlyerFit);
           if (!blob) throw new Error('image');
           selectImageFile(blob);
