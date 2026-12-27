@@ -210,6 +210,7 @@ export function renderProjectionControl(container, { supabase }) {
           <button type="button" data-action="setup-local-folder" data-el="local-folder-btn" class="proj-btn">${t('projection.setupLocalFolder')}</button>
         </div>
       </div>
+      <p data-el="sound-warning" class="hidden m-0 px-4 py-2.5 text-sm font-semibold" style="background:#7C2D12;color:#fff">🔇 <span data-el="sound-warning-text"></span></p>
       <div class="proj-grid">
       <div class="proj-sources">
 
@@ -870,6 +871,14 @@ export function renderProjectionControl(container, { supabase }) {
   const screenStatusTextEl = container.querySelector('[data-el="screen-status-text"]');
   let lastScreenPing = 0;
   let screenFullscreen = false;
+  // The projector window tells us when it still needs one click for sound.
+  const soundWarningEl = container.querySelector('[data-el="sound-warning"]');
+  const soundWarningTextEl = container.querySelector('[data-el="sound-warning-text"]');
+  function updateSoundWarning(needsClick, blocked) {
+    const show = !!(blocked || needsClick);
+    soundWarningEl.classList.toggle('hidden', !show);
+    soundWarningTextEl.textContent = blocked ? t('projection.soundBlocked') : t('projection.soundNeedsClick');
+  }
   const enterFsBtn = container.querySelector('[data-action="enter-fullscreen"]');
   const exitFsBtn = container.querySelector('[data-action="exit-fullscreen"]');
   function updateScreenStatus() {
@@ -888,10 +897,11 @@ export function renderProjectionControl(container, { supabase }) {
     if (e.data?.event === 'ping') {
       lastScreenPing = Date.now();
       if (typeof e.data.fullscreen === 'boolean') screenFullscreen = e.data.fullscreen;
+      if ('needsClick' in e.data) updateSoundWarning(e.data.needsClick, e.data.soundBlocked);
       updateScreenStatus();
       return;
     }
-    if (e.data?.event === 'bye') { lastScreenPing = 0; setTimeout(updateScreenStatus, 300); return; }
+    if (e.data?.event === 'bye') { updateSoundWarning(false, false); lastScreenPing = 0; setTimeout(updateScreenStatus, 300); return; }
     if (e.data?.event !== 'hello') return;
     lastScreenPing = Date.now();
     updateScreenStatus();

@@ -69,7 +69,38 @@ enterFullscreen();
 // click anywhere puts it back if the browser left full screen.
 document.addEventListener('pointerdown', () => {
   if (!document.fullscreenElement) enterFullscreen();
+  unmuteAfterClick();
 });
+document.addEventListener('keydown', unmuteAfterClick);
+
+// Browsers only start a video with sound once this window has been
+// clicked (or a key pressed) at least once. Until then a video plays
+// muted rather than staying frozen, and both screens say so; the first
+// click turns the sound on.
+let soundBlocked = false;
+const hasBeenClicked = () => navigator.userActivation ? navigator.userActivation.hasBeenActive : true;
+function reportSound() {
+  document.body.classList.toggle('sound-blocked', soundBlocked);
+  channel?.postMessage({ event: 'ping', fullscreen: !!document.fullscreenElement, needsClick: !hasBeenClicked(), soundBlocked });
+}
+function unmuteAfterClick() {
+  if (!soundBlocked) { setTimeout(reportSound, 0); return; }
+  soundBlocked = false;
+  if (fileVideoEl) { fileVideoEl.muted = false; fileVideoEl.play().catch(() => {}); }
+  if (youtubePlayer?.unMute) { youtubePlayer.unMute(); youtubePlayer.playVideo?.(); }
+  reportSound();
+}
+async function playFileVideo(el) {
+  try {
+    await el.play();
+  } catch (err) {
+    if (err?.name !== 'NotAllowedError') return;
+    el.muted = true;
+    soundBlocked = true;
+    reportSound();
+    el.play().catch(() => {});
+  }
+}
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 // Esc is locked while full screen (Chrome/Edge): a quick press does
 // nothing; only holding Esc ~2 s leaves, which no page can block.
@@ -272,7 +303,7 @@ async function handleVideo(payload) {
   }
   if (payload.action === 'resume' && !nothingLoaded) {
     if (currentVideoKind === 'youtube') youtubePlayer?.playVideo();
-    else if (currentVideoKind === 'file') fileVideoEl?.play();
+    else if (currentVideoKind === 'file' && fileVideoEl) playFileVideo(fileVideoEl);
     return;
   }
   if ((payload.action === 'pause' || payload.action === 'resume') && nothingLoaded) {
@@ -299,16 +330,29 @@ async function handleVideo(payload) {
     youtubePlayer = new YT.Player('yt-projector-player', {
       videoId: payload.videoId,
       playerVars: { autoplay: 1, rel: 0, controls: 0 },
-      events: { onReady: (e) => e.target.playVideo() },
+      events: {
+        onReady: (e) => {
+          e.target.playVideo();
+          // Not playing shortly after: the browser refused sound. Play muted.
+          setTimeout(() => {
+            if (youtubePlayer !== e.target || e.target.getPlayerState?.() === 1) return;
+            e.target.mute();
+            e.target.playVideo();
+            soundBlocked = true;
+            reportSound();
+          }, 1500);
+        },
+      },
     });
   } else {
     currentVideoKind = 'file';
     currentVideoObjectUrl = URL.createObjectURL(payload.blob);
     fileVideoEl = document.createElement('video');
     fileVideoEl.src = currentVideoObjectUrl;
-    fileVideoEl.autoplay = true;
     fileVideoEl.controls = false;
+    fileVideoEl.playsInline = true;
     videoContainerEl.appendChild(fileVideoEl);
+    playFileVideo(fileVideoEl);
   }
 }
 
@@ -469,8 +513,8 @@ channel.onmessage = (e) => {
 // or reconnected after the laptop went to sleep mid-service.
 channel.postMessage({ event: 'hello' });
 // Lets the operator panel show "Screen connected" / "Screen not open".
-setInterval(() => channel.postMessage({ event: 'ping', fullscreen: !!document.fullscreenElement }), 3000);
-document.addEventListener('fullscreenchange', () => channel.postMessage({ event: 'ping', fullscreen: !!document.fullscreenElement }));
+setInterval(reportSound, 3000);
+document.addEventListener('fullscreenchange', reportSound);
 window.addEventListener('pagehide', () => channel.postMessage({ event: 'bye' }));
 
 function escapeHtml(str) {
